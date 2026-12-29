@@ -23,6 +23,10 @@ export class CatapultRenderer {
   constructor(canvasId) {
     this.canvas = document.getElementById(canvasId);
     this.ctx = this.canvas.getContext('2d');
+    this.defaultWidth = Number(this.canvas.getAttribute('width')) || 850;
+    this.defaultHeight = Number(this.canvas.getAttribute('height')) || 400;
+    this.width = 0;
+    this.height = 0;
     this.scale = DEFAULT_SCALE;
     this.syncBackingStore();
   }
@@ -34,12 +38,17 @@ export class CatapultRenderer {
   syncBackingStore() {
     const ratio = window.devicePixelRatio || 1;
     const rect = this.canvas.getBoundingClientRect();
-    // Before layout runs, fall back to the element's attribute size.
-    this.width = Math.round(rect.width) || this.canvas.width;
-    this.height = Math.round(rect.height) || this.canvas.height;
+    if (rect.width <= 0 || rect.height <= 0) {
+      if (this.width > 0 && this.height > 0) return;
+      this.width = this.defaultWidth;
+      this.height = this.defaultHeight;
+    } else {
+      this.width = Math.round(rect.width);
+      this.height = Math.round(rect.height);
+    }
 
-    this.canvas.width = this.width * ratio;
-    this.canvas.height = this.height * ratio;
+    this.canvas.width = Math.round(this.width * ratio);
+    this.canvas.height = Math.round(this.height * ratio);
     this.ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
 
     this.originX = PIVOT_MARGIN_PX;
@@ -81,37 +90,69 @@ export class CatapultRenderer {
     return this.originY - yMeters * this.scale;
   }
 
+  /** Reads the active theme's canvas palette from CSS custom properties. */
+  getPalette() {
+    const styles = getComputedStyle(document.documentElement);
+    const read = (name, fallback) => styles.getPropertyValue(name).trim() || fallback;
+    return {
+      skyTop: read('--canvas-sky-top', '#0b1329'),
+      skyBottom: read('--canvas-sky-bottom', '#0f172a'),
+      groundTop: read('--canvas-ground-top', '#1e293b'),
+      groundBottom: read('--canvas-ground-bottom', '#0f172a'),
+      horizon: read('--canvas-horizon', '#38bdf8'),
+      tickMajor: read('--canvas-tick-major', '#94a3b8'),
+      tickMinor: read('--canvas-tick-minor', '#475569'),
+      tickLabel: read('--canvas-tick-label', '#cbd5e1'),
+      frameFill: read('--canvas-frame-fill', '#334155'),
+      frameStroke: read('--canvas-frame-stroke', '#64748b'),
+      anchor: read('--canvas-anchor', '#f59e0b'),
+      stop: read('--canvas-stop', 'rgba(239, 68, 68, 0.45)'),
+      pivotFill: read('--canvas-pivot-fill', '#94a3b8'),
+      pivotStroke: read('--canvas-pivot-stroke', '#e2e8f0'),
+      band: read('--canvas-band', '#f97316'),
+      arm: read('--canvas-arm', '#6366f1'),
+      attach: read('--canvas-attach', '#a855f7'),
+      cupFill: read('--canvas-cup-fill', '#fbbf24'),
+      cupStroke: read('--canvas-cup-stroke', '#d97706'),
+      targetLine: read('--canvas-target-line', 'rgba(16, 185, 129, 0.75)'),
+      targetFill: read('--canvas-target-fill', '#10b981'),
+      targetBg: read('--canvas-target-bg', 'rgba(16, 185, 129, 0.18)'),
+      targetText: read('--canvas-target-text', '#6ee7b7')
+    };
+  }
+
   /** Clears the canvas and redraws sky, ground and the metric ruler. */
   clear() {
+    const p = this.getPalette();
     this.ctx.clearRect(0, 0, this.width, this.height);
 
     const skyGrad = this.ctx.createLinearGradient(0, 0, 0, this.originY);
-    skyGrad.addColorStop(0, '#0b1329');
-    skyGrad.addColorStop(1, '#0f172a');
+    skyGrad.addColorStop(0, p.skyTop);
+    skyGrad.addColorStop(1, p.skyBottom);
     this.ctx.fillStyle = skyGrad;
     this.ctx.fillRect(0, 0, this.width, this.originY);
 
     const groundGrad = this.ctx.createLinearGradient(0, this.originY, 0, this.height);
-    groundGrad.addColorStop(0, '#1e293b');
-    groundGrad.addColorStop(1, '#0f172a');
+    groundGrad.addColorStop(0, p.groundTop);
+    groundGrad.addColorStop(1, p.groundBottom);
     this.ctx.fillStyle = groundGrad;
     this.ctx.fillRect(0, this.originY, this.width, this.height - this.originY);
 
-    this.ctx.strokeStyle = '#38bdf8';
+    this.ctx.strokeStyle = p.horizon;
     this.ctx.lineWidth = 2;
     this.ctx.beginPath();
     this.ctx.moveTo(0, this.originY);
     this.ctx.lineTo(this.width, this.originY);
     this.ctx.stroke();
 
-    this.drawGroundRuler();
+    this.drawGroundRuler(p);
   }
 
   /**
    * Draws the ground ruler. Tick spacing adapts to the current scale so the
    * labels stay legible when the view is zoomed out for a long shot.
    */
-  drawGroundRuler() {
+  drawGroundRuler(palette = this.getPalette()) {
     // Aim for a labelled tick roughly every 90 px, from a set of round numbers.
     const labelStep = [1, 2, 5, 10, 20, 50, 100].find(s => s * this.scale >= 90) ?? 200;
     const divisions = 5;
@@ -128,17 +169,17 @@ export class CatapultRenderer {
       if (px > this.width - 10) break;
 
       if (i % divisions === 0) {
-        this.ctx.strokeStyle = '#94a3b8';
+        this.ctx.strokeStyle = palette.tickMajor;
         this.ctx.lineWidth = 1.5;
         this.ctx.beginPath();
         this.ctx.moveTo(px, this.originY);
         this.ctx.lineTo(px, this.originY + 12);
         this.ctx.stroke();
 
-        this.ctx.fillStyle = '#cbd5e1';
+        this.ctx.fillStyle = palette.tickLabel;
         this.ctx.fillText(`${(i / divisions) * labelStep}m`, px, this.originY + 25);
       } else {
-        this.ctx.strokeStyle = '#475569';
+        this.ctx.strokeStyle = palette.tickMinor;
         this.ctx.lineWidth = 1;
         this.ctx.beginPath();
         this.ctx.moveTo(px, this.originY);
@@ -154,6 +195,7 @@ export class CatapultRenderer {
    * @param {number} stopAngleDeg - effective stop angle, for the stop indicator
    */
   drawBase(stopAngleDeg = 105) {
+    const p = this.getPalette();
     const ctx = this.ctx;
     const armPx = ARM_LENGTH * this.scale;
     const anchorX = BAND_ANCHOR.x * this.scale;
@@ -164,28 +206,28 @@ export class CatapultRenderer {
 
     // Base plate, sized from the arm so the frame stays in proportion.
     const plateHalf = armPx * 0.35;
-    ctx.fillStyle = '#334155';
+    ctx.fillStyle = p.frameFill;
     ctx.fillRect(-plateHalf, 0, plateHalf * 2, 10);
-    ctx.strokeStyle = '#64748b';
+    ctx.strokeStyle = p.frameStroke;
     ctx.lineWidth = 1;
     ctx.strokeRect(-plateHalf, 0, plateHalf * 2, 10);
 
     // Forward upright carrying the band anchor.
-    ctx.strokeStyle = '#64748b';
+    ctx.strokeStyle = p.frameStroke;
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(plateHalf * 0.45, 0);
     ctx.lineTo(anchorX, anchorY);
     ctx.stroke();
 
-    ctx.fillStyle = '#f59e0b';
+    ctx.fillStyle = p.anchor;
     ctx.beginPath();
     ctx.arc(anchorX, anchorY, 4, 0, Math.PI * 2);
     ctx.fill();
 
     // Stop position, drawn as a dashed ray from the pivot.
     const stopRad = stopAngleDeg * (Math.PI / 180);
-    ctx.strokeStyle = 'rgba(239, 68, 68, 0.45)';
+    ctx.strokeStyle = p.stop;
     ctx.lineWidth = 2;
     ctx.setLineDash([2, 3]);
     ctx.beginPath();
@@ -195,11 +237,11 @@ export class CatapultRenderer {
     ctx.setLineDash([]);
 
     // Pivot hub.
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillStyle = p.pivotFill;
     ctx.beginPath();
     ctx.arc(0, 0, 8, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#e2e8f0';
+    ctx.strokeStyle = p.pivotStroke;
     ctx.lineWidth = 2;
     ctx.stroke();
 
@@ -215,6 +257,7 @@ export class CatapultRenderer {
    * @param {boolean} showProjectileInCup
    */
   drawArm(angleDeg, armHole = 3, showProjectileInCup = false) {
+    const p = this.getPalette();
     const ctx = this.ctx;
     const angleRad = angleDeg * (Math.PI / 180);
     const armPx = ARM_LENGTH * this.scale;
@@ -225,7 +268,7 @@ export class CatapultRenderer {
     ctx.translate(this.originX, this.originY);
 
     // Band: anchor -> attachment point on the arm, in unrotated coordinates.
-    ctx.strokeStyle = '#f97316';
+    ctx.strokeStyle = p.band;
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.moveTo(BAND_ANCHOR.x * this.scale, -BAND_ANCHOR.y * this.scale);
@@ -235,7 +278,7 @@ export class CatapultRenderer {
     // Canvas y is inverted, so a positive maths angle is a negative rotation.
     ctx.rotate(-angleRad);
 
-    ctx.strokeStyle = '#6366f1';
+    ctx.strokeStyle = p.arm;
     ctx.lineWidth = 6;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -243,16 +286,16 @@ export class CatapultRenderer {
     ctx.lineTo(armPx, 0);
     ctx.stroke();
 
-    ctx.fillStyle = '#a855f7';
+    ctx.fillStyle = p.attach;
     ctx.beginPath();
     ctx.arc(attachPx, 0, 3.5, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = '#fbbf24';
+    ctx.fillStyle = p.cupFill;
     ctx.beginPath();
     ctx.arc(cupDistPx, 0, 7, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#d97706';
+    ctx.strokeStyle = p.cupStroke;
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
@@ -305,6 +348,55 @@ export class CatapultRenderer {
   }
 
   /**
+   * Draws an optional target distance line on the arena ruler.
+   *
+   * @param {number|null} targetM - target distance in metres from the pivot
+   */
+  drawTargetMarker(targetM) {
+    if (!Number.isFinite(targetM) || targetM <= 0) return;
+    const p = this.getPalette();
+    const ctx = this.ctx;
+    const px = this.toPx(targetM);
+    if (px < this.originX || px > this.width - 8) return;
+
+    ctx.save();
+    ctx.strokeStyle = p.targetLine;
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(px, 26);
+    ctx.lineTo(px, this.originY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Ground diamond marker at the target mark.
+    ctx.fillStyle = p.targetFill;
+    ctx.beginPath();
+    ctx.moveTo(px, this.originY - 6);
+    ctx.lineTo(px + 5, this.originY);
+    ctx.lineTo(px, this.originY + 6);
+    ctx.lineTo(px - 5, this.originY);
+    ctx.closePath();
+    ctx.fill();
+
+    const label = `Target ${targetM.toFixed(1)}m`;
+    ctx.font = 'bold 10px Inter, system-ui, sans-serif';
+    const boxW = Math.ceil(ctx.measureText(label).width) + 12;
+    const boxX = Math.min(Math.max(4, px - boxW / 2), this.width - boxW - 4);
+    ctx.fillStyle = p.targetBg;
+    ctx.strokeStyle = p.targetLine;
+    ctx.lineWidth = 1;
+    ctx.fillRect(boxX, 8, boxW, 18);
+    ctx.strokeRect(boxX, 8, boxW, 18);
+
+    ctx.fillStyle = p.targetText;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, boxX + boxW / 2, 17);
+    ctx.restore();
+  }
+
+  /**
    * Landing flag at the impact point.
    *
    * @param {number} x - metres from the pivot
@@ -316,9 +408,15 @@ export class CatapultRenderer {
     const ctx = this.ctx;
     const px = this.toPx(x);
     const py = this.originY;
-    const poleHeight = 20 + stackIndex * 15;
+    const maxPole = Math.max(40, this.originY - 38);
+    const poleHeight = Math.min(maxPole, 20 + stackIndex * 15);
 
     ctx.save();
+    ctx.font = 'bold 9px Inter, sans-serif';
+    const flagW = Math.max(22, Math.ceil(ctx.measureText(label).width) + 8);
+    const drawLeft = px + flagW > this.width - 4;
+    const flagX = drawLeft ? px - flagW : px;
+
     ctx.fillStyle = color;
     ctx.beginPath();
     ctx.arc(px, py, 4, 0, Math.PI * 2);
@@ -332,12 +430,11 @@ export class CatapultRenderer {
     ctx.stroke();
 
     ctx.fillStyle = color;
-    ctx.fillRect(px, py - poleHeight - 4, 22, 12);
+    ctx.fillRect(flagX, py - poleHeight - 4, flagW, 12);
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 9px Inter, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, px + 11, py - poleHeight + 2);
+    ctx.fillText(label, flagX + flagW / 2, py - poleHeight + 2);
     ctx.restore();
   }
 }

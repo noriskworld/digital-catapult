@@ -108,12 +108,27 @@ test('a pull-back that does not clear the stop is a dud, not a crash', () => {
 
 test('every dud path returns the full result shape', () => {
   const duds = [
-    calculateLaunch(100, 105, 3, 3, 2),   // below the stop
-    calculateLaunch(108.1, 105, 3, 3, 2)  // clears the stop by a hair
+    [calculateLaunch(100, 105, 3, 3, 2), /clear the stop/],
+    [solveLaunch({ pullBackAngle: 240, stopAngleDeg: 230, springRate: 144, cupRadius: 0.8, mass: 0.045 }), /usable energy/],
+    [solveLaunch({ pullBackAngle: 195, stopAngleDeg: 185, springRate: 144, cupRadius: 0.8, mass: 0.045 }), /downrange/],
+    [calculateLaunch(108.1, 105, 3, 3, 2), /clear the pivot/]
   ];
-  for (const r of duds) {
+  for (const [r, pattern] of duds) {
+    assert.equal(r.valid, false, `expected invalid launch for ${pattern}`);
+    assert.equal(r.distance, 0);
+    assert.match(r.reason, pattern);
     for (const field of RESULT_FIELDS) assert.ok(field in r, `missing ${field}`);
     assert.ok(Number.isFinite(r.distance));
+  }
+});
+
+test('extreme noise stays finite and non-negative', () => {
+  const rng = makeRng(909);
+  const factors = FACTORS_AT(170, 105, 1.5, 3, 2);
+  for (let i = 0; i < 500; i++) {
+    const shot = simulateShot(factors, rng, 20);
+    assert.ok(Number.isFinite(shot.distance) && shot.distance >= 0);
+    assert.ok(Number.isFinite(shot.launch.distance) && shot.launch.distance >= 0);
   }
 });
 
@@ -326,3 +341,20 @@ test('every factor default sits inside its own bounds', () => {
     assert.ok(b.step > 0, `${name} step must be positive`);
   }
 });
+
+test('continuous 0 to 1 random-effects scale scales spread linearly and stays reproducible', () => {
+  const factors = FACTORS_AT(170, 103.5, 3, 3, 2.25);
+  const full = predictSigma(factors, 1);
+
+  for (const scale of [0, 0.1, 0.35, 0.65, 0.85, 1]) {
+    const expected = full * scale;
+    const actual = predictSigma(factors, scale);
+    assert.ok(Math.abs(actual - expected) < 1e-9, `scale ${scale}: expected ${expected}, got ${actual}`);
+
+    const a = simulateShot(factors, makeRng(4242), scale).distance;
+    const b = simulateShot(factors, makeRng(4242), scale).distance;
+    assert.ok(Number.isFinite(a) && a >= 0, `shot not finite/non-negative at scale ${scale}`);
+    assert.equal(a, b, `seeded shot differed at scale ${scale}`);
+  }
+});
+

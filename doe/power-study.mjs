@@ -108,7 +108,7 @@ for (const design of DESIGNS) {
       const { design: X, response: y } = shotLevel(result);
       const model = fit(X, y, design.order);
       for (const term of model.terms) {
-        if (term.pValue < ALPHA) detections[term.label]++;
+        if (term.pValue < ALPHA && term.label in detections) detections[term.label]++;
       }
     }
 

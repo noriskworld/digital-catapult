@@ -4,20 +4,28 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Digital Catapult Process Simulator</title>
-    <link rel="stylesheet" href="./style.css">
   </head>
   <body>
     <header>
       <div class="header-content">
         <h1>Digital Catapult Process Simulator</h1>
         <p>A non-linear physics and Design of Experiments (DOE) simulation tool for process optimization and Six Sigma analysis.</p>
-        <button id="guide-toggle-btn" class="btn outline guide-btn">Hide DOE &amp; User Guide</button>
+        <div class="header-actions">
+          <div class="theme-switcher" role="group" aria-label="Color theme">
+            <button class="theme-btn active" type="button" data-theme-value="dark" aria-pressed="true">🌙 Dark</button>
+            <button class="theme-btn" type="button" data-theme-value="light" aria-pressed="false">☀️ Light</button>
+            <button class="theme-btn" type="button" data-theme-value="schneider" aria-pressed="false">
+              <span class="theme-swatch schneider-swatch" aria-hidden="true"></span>Schneider
+            </button>
+          </div>
+          <button id="guide-toggle-btn" class="btn outline guide-btn" type="button" aria-expanded="false">Show DOE &amp; User Guide</button>
+        </div>
       </div>
     </header>
 
     <main>
-      <!-- In-App Instruction & DOE User Guide -->
-      <section id="guide-section" class="guide-panel">
+      <!-- In-App Instruction & DOE User Guide (collapsed by default) -->
+      <section id="guide-section" class="guide-panel hidden">
         <div id="guide-content" class="guide-body">
           <div class="guide-grid">
             <div class="guide-card">
@@ -37,10 +45,7 @@
                 <li><strong>Pin Elevation (1.0 &ndash; 5.0):</strong> Height adjustment on the stop pin, fine-tuning the effective release angle.</li>
               </ul>
               <p class="guide-note">
-                <strong>Noise</strong> is not a factor &ndash; it is how badly the machine misbehaves.
-                Turn it up and small effects vanish into the scatter, so a design that detected
-                them yesterday no longer can. Turn it to <em>None</em> and every shot is identical,
-                which makes replication pointless and every test meaningless.
+                <strong>Random Effects (Noise)</strong> is not a factor &ndash; it scales all 6 built-in random sources (pull-back, stop rebound, band stiffness, cup play, ball mass, and tape reading) on a continuous <code>0</code> to <code>1</code> scale (<code>0</code> = deterministic, <code>1</code> = full normal <code>1x</code> machine noise), plus high-noise presets (<code>2x</code>&ndash;<code>5x</code>) for Lab 6 power studies.
               </p>
             </div>
 
@@ -48,73 +53,244 @@
               <h3>📊 The Responses (Y's)</h3>
               <ul>
                 <li><strong>Distance from Pivot (m):</strong> Ground impact point measured along the graduated ruler from the pivot at 0m. This is the number to analyse.</li>
-                <li><strong>Model &sigma; (&plusmn; m):</strong> The noise the simulator injects into each shot. It is a property of the settings, not a measurement &ndash; to get a <em>real</em> variation response, fire several replicates and compute the standard deviation of the observed distances.</li>
+                <li><strong>Predicted &sigma; (&plusmn; m):</strong> The noise the simulator injects into each shot. It is a property of the settings, not a measurement &ndash; to get a <em>real</em> variation response, fire several replicates and compute the standard deviation of the observed distances.</li>
                 <li><strong>Release Velocity (m/s):</strong> Tangential velocity of the projectile upon cup release.</li>
               </ul>
             </div>
 
             <div class="guide-card">
-              <h3>📋 How to Use &amp; DOE Workflow</h3>
+              <h3>📋 5-Step DOE Workflow</h3>
               <ol>
-                <li><strong>Build Runs:</strong> Use <em>Add Configuration</em> to create trial runs, or directly edit existing rows.</li>
-                <li><strong>Excel Copy-Paste:</strong> Copy a 5-column DOE run table from Excel or Google Sheets (<kbd>Ctrl</kbd>+<kbd>C</kbd>) and paste (<kbd>Ctrl</kbd>+<kbd>V</kbd>) directly into the table.</li>
-                <li><strong>Simulate:</strong> Set <em>Replicates</em> (3&ndash;5 is typical), choose a <em>Noise</em> level, and click <em>Run All Configurations</em>. Every shot follows its true ballistic arc and is recorded as its own row.</li>
-                <li><strong>Analyze:</strong> Results accumulate across batches until you press <em>Clear Results</em>. Use <em>Copy to Clipboard</em> or <em>Export CSV</em> to pull the raw shot data into Minitab, JMP, Excel or Python for ANOVA and regression.</li>
+                <li><strong>Design:</strong> Explore the <em>Interactive Catapult Studio</em>, customize DOE <em>Low (&minus;1) / High (+1)</em> levels inside physical limits, switch between <em>Actual</em> and <em>Coded (&minus;1 / +1)</em> mode in the spreadsheet grid, or import/paste Minitab, JMP, Excel, or CSV data through the column-mapping preview.</li>
+                <li><strong>Execute:</strong> Set <em>Replicates</em>, <em>Seed</em>, and <em>Random Effects (0&ndash;1)</em> / <em>Noise</em> presets, then run all configurations and inspect raw shots or the <em>Config Summary</em>.</li>
+                <li><strong>Analyse:</strong> Inspect Pareto effect bars, ANOVA / Lenth PSE tables, alias structure, curvature, and lack-of-fit diagnostics.</li>
+                <li><strong>Optimise:</strong> Enter one or more target distances (one row per target) to find the most or least repeatable settings.</li>
+                <li><strong>Confirm:</strong> Send targets to an isolated confirmation table to validate predictions (&plusmn; 95% CI) without altering Step 2's DOE data.</li>
               </ol>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- Input Parameters Panel -->
-      <section class="config-panel">
-        <div class="panel-header">
-          <h2>Input Parameters (Factors / X's)</h2>
-          <span class="paste-hint">💡 Tip: Paste 5-column table directly from Excel (Pull, Stop, Bungee, Arm, Pin)</span>
+      <!-- Sticky 5-Step Workflow Navigation Bar -->
+      <nav class="workflow-bar" aria-label="DOE workflow steps">
+        <div class="step-pills">
+          <button class="step-pill active" type="button" data-step="1">1. Design</button>
+          <button class="step-pill" type="button" data-step="2">2. Execute</button>
+          <button class="step-pill" type="button" data-step="3">3. Analyse</button>
+          <button class="step-pill" type="button" data-step="4">4. Optimise</button>
+          <button class="step-pill" type="button" data-step="5">5. Confirm</button>
         </div>
-        <div class="table-container">
-          <table id="config-table">
-            <thead>
-              <tr>
-                <th style="width: 60px;">Run</th>
-                <th>Pull-back Angle<br><small>(90&deg; - 200&deg;)</small></th>
-                <th>Stop Angle<br><small>(90&deg; - 120&deg;)</small></th>
-                <th>Bungee Position<br><small>(1.0 - 5.0)</small></th>
-                <th>Arm Hole<br><small>(1.0 - 5.0)</small></th>
-                <th>Pin Elevation<br><small>(1.0 - 5.0)</small></th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody id="config-tbody">
-              <!-- Dynamically populated -->
-            </tbody>
-          </table>
-        </div>
-        <div class="controls row-actions">
-          <button id="add-row-btn" class="btn secondary">+ Add Configuration</button>
-          <button id="clear-table-btn" class="btn delete">Clear Table</button>
-          <label class="design-field" for="design-select">
-            Load DOE design
-            <select id="design-select">
-              <option value="">Choose a design&hellip;</option>
-              <option value="frac-iii">Screening &mdash; 2^(5-2) resolution III (8 runs)</option>
-              <option value="pb-12">Screening &mdash; Plackett-Burman (12 runs)</option>
-              <option value="frac-v">De-alias &mdash; 2^(5-1) resolution V (16 runs)</option>
-              <option value="frac-v-cp">2^(5-1) resolution V + 4 centre points (20 runs)</option>
-              <option value="full">Full factorial &mdash; 2^5 (32 runs)</option>
-              <option value="full-cp">Full factorial 2^5 + 4 centre points (36 runs)</option>
-              <option value="bbd">Response surface &mdash; Box-Behnken, 3 factors (15 runs)</option>
-            </select>
+        <div class="workflow-actions">
+          <button id="expand-all-btn" class="btn outline btn-sm" type="button" title="Expand all 5 steps to view the complete workflow in detail">Expand All</button>
+          <button id="collapse-all-btn" class="btn outline btn-sm" type="button" title="Collapse all 5 steps">Collapse All</button>
+          <label class="checkbox-field" for="auto-collapse-input" title="Automatically collapse inactive steps">
+            <input type="checkbox" id="auto-collapse-input" checked> Auto-collapse
           </label>
-          <button id="load-design-btn" class="btn secondary">Load</button>
+          <button id="clean-slate-btn" class="btn delete btn-sm" type="button" title="Reset all 5 steps back to Step 1">↺ Clean Slate</button>
+        </div>
+      </nav>
+
+      <p id="status-bar" class="status-bar global-status" role="status" aria-live="polite" hidden></p>
+
+      <!-- STEP 1: Design -->
+      <section class="step-card active" id="step-1" data-step="1">
+        <div class="step-header" role="button" tabindex="0" aria-expanded="true">
+          <div class="step-header-left">
+            <span class="step-num">1</span>
+            <h2>Design</h2>
+            <span id="step-1-summary" class="step-summary">Empty</span>
+          </div>
+          <div class="step-header-right">
+            <button id="toggle-step-1-btn" class="btn outline btn-sm btn-toggle-step" type="button" aria-expanded="true">Collapse</button>
+            <button id="clear-step-1-btn" class="btn delete btn-sm btn-clear-step" type="button" title="Clear Step 1 design table">Clear</button>
+          </div>
+        </div>
+        <div class="step-body config-panel">
+          <div class="sheet-bar">
+            <div class="sheet-bar-left">
+              <div class="mode-switcher" role="group" aria-label="Factor units">
+                <button id="mode-actual-btn" class="mode-btn active" type="button" aria-pressed="true">Actual (Uncoded)</button>
+                <button id="mode-coded-btn" class="mode-btn" type="button" aria-pressed="false">Coded (&minus;1 / +1)</button>
+              </div>
+              <button id="toggle-factors-panel-btn" class="btn outline btn-sm" type="button" aria-expanded="true">📐 Hide Catapult Studio &amp; Levels</button>
+            </div>
+            <span class="paste-hint">Excel / Minitab / CSV: <kbd>Ctrl</kbd>+<kbd>V</kbd> (<kbd>&#8984;</kbd>+<kbd>V</kbd>) anywhere in Step 1 or use Import / Paste</span>
+          </div>
+
+          <div id="factors-diagram-panel" class="factors-diagram-panel">
+            <!-- Row 1: Full-width interactive & animated Catapult Studio -->
+            <div class="studio-card">
+              <div class="studio-header">
+                <div class="studio-title-group">
+                  <div class="pane-title-row">
+                    <h3>Interactive Catapult Studio (X &rarr; Y)</h3>
+                    <div class="hl-stepper" role="group" aria-label="Step through factors X and response Y">
+                      <button id="hl-prev-btn" class="hl-step-btn" type="button" title="Highlight previous factor">&lsaquo;</button>
+                      <button id="hl-next-btn" class="hl-step-btn" type="button" title="Highlight next factor (A &rarr; E &rarr; Y)">&rsaquo;</button>
+                    </div>
+                  </div>
+                  <div class="hl-pills" role="group" aria-label="Highlight and animate factor or response">
+                    <button class="hl-pill active" type="button" data-hl-btn="all">All</button>
+                    <button class="hl-pill" type="button" data-hl-btn="A">A &middot; Pull-back</button>
+                    <button class="hl-pill" type="button" data-hl-btn="B">B &middot; Stop</button>
+                    <button class="hl-pill" type="button" data-hl-btn="C">C &middot; Bungee</button>
+                    <button class="hl-pill" type="button" data-hl-btn="D">D &middot; Arm Hole</button>
+                    <button class="hl-pill" type="button" data-hl-btn="E">E &middot; Pin Elev</button>
+                    <button class="hl-pill hl-y" type="button" data-hl-btn="Y">Y &middot; Distance &amp; &sigma;</button>
+                  </div>
+                </div>
+                <div class="studio-actions">
+                  <button id="studio-tour-btn" class="btn secondary btn-sm" type="button" title="Animate A through E (-1 vs +1 comparison shots) and finish with a 5-shot Y scatter burst">&#9654; Demo Tour</button>
+                  <button id="studio-slowmo-btn" class="btn outline btn-sm" type="button" aria-pressed="false" title="Toggle 0.5× slow-motion firing playback to inspect arm swing, stop release, and trajectory">&#128034; Slow-Mo</button>
+                  <button id="studio-fire-btn" class="btn primary btn-sm" type="button" title="Fire one test launch using the current studio settings">&#128640; Fire Test Shot</button>
+                  <button id="studio-add-row-btn" class="btn outline btn-sm" type="button" title="Append the studio's current factor settings to the Step 1 design table">+ Add to Design</button>
+                </div>
+              </div>
+              <div class="studio-canvas-wrap">
+                <canvas id="studio-canvas" width="1040" height="410" aria-label="Interactive animated catapult simulator illustrating factors A through E and landing distance Y"></canvas>
+              </div>
+              <div class="studio-footer">
+                <div id="studio-telemetry" class="studio-telemetry"></div>
+                <div id="factor-callout" class="factor-callout"></div>
+              </div>
+            </div>
+
+            <!-- Row 2: Dedicated full-width DOE Levels vs. Physical Range table -->
+            <div class="levels-card">
+              <div class="pane-header">
+                <h3>DOE Levels (&minus;1 / +1) vs. Physical Range</h3>
+                <select id="coding-window-select" class="analysis-select" aria-label="DOE coding window">
+                  <option value="screening">Screening (Labs 1&ndash;2)</option>
+                  <option value="rsm">Response Surface (Labs 3&ndash;5)</option>
+                  <option value="full">Full Physical Range</option>
+                  <option value="custom">Custom</option>
+                </select>
+              </div>
+              <div class="coding-levels-table-wrap">
+                <table id="coding-levels-table">
+                  <thead>
+                    <tr>
+                      <th>Factor</th>
+                      <th>Physical</th>
+                      <th>DOE Window inside Physical Range</th>
+                      <th>Low (&minus;1)</th>
+                      <th>Centre (0)</th>
+                      <th>High (+1)</th>
+                      <th class="level-anim-hdr">Sweep</th>
+                    </tr>
+                  </thead>
+                  <tbody id="coding-levels-tbody"></tbody>
+                </table>
+              </div>
+              <p class="levels-note">
+                Physical machine limits are fixed; customize DOE Low (&minus;1) / High (+1) freely. Click any factor pill or <strong>&#9654;</strong> button to sweep it live on the catapult above, or drag handles directly on the canvas. In <em>Coded</em> mode or when loading a <em>Custom</em> DOE design, &minus;1 and +1 map to these levels.
+              </p>
+            </div>
+          </div>
+
+          <div id="import-mapper-panel" class="import-mapper-panel hidden">
+            <div class="mapper-header">
+              <h3>Import &amp; Map Columns &mdash; Excel / Minitab / CSV</h3>
+              <button id="mapper-close-btn" class="btn-row-del" type="button" title="Close import mapper" aria-label="Close import mapper">&times;</button>
+            </div>
+            <textarea id="paste-textarea" rows="3" placeholder="Paste from Minitab, JMP, Excel, or CSV (any column order, coded or uncoded)..."></textarea>
+            <div id="mapper-controls" class="mapper-controls hidden">
+              <div class="mode-switcher" role="group" aria-label="Imported values scale">
+                <button id="mapper-scale-actual" class="mode-btn active" type="button" aria-pressed="true">Actual (Uncoded)</button>
+                <button id="mapper-scale-coded" class="mode-btn" type="button" aria-pressed="false">Coded (&minus;1 / +1)</button>
+              </div>
+              <span id="mapper-detect-badge" class="count-badge"></span>
+              <select id="mapper-window-select" class="analysis-select hidden" aria-label="Coding window for imported coded values">
+                <option value="screening">Screening (Labs 1&ndash;2)</option>
+                <option value="rsm">Response Surface (Labs 3&ndash;5)</option>
+                <option value="full">Full Physical Range</option>
+                <option value="custom">Current Custom Levels</option>
+              </select>
+              <label class="checkbox-field" for="mapper-header-check">
+                <input type="checkbox" id="mapper-header-check" checked> First row is header
+              </label>
+              <label class="checkbox-field" id="mapper-collapse-wrap" for="mapper-collapse-check">
+                <input type="checkbox" id="mapper-collapse-check" checked> Collapse replicates
+              </label>
+            </div>
+            <div id="mapper-preview-wrap" class="mapper-preview-wrap hidden">
+              <table id="mapper-preview-table" class="sheet-grid mapper-grid"></table>
+            </div>
+            <div id="mapper-summary" class="mapper-summary hidden"></div>
+            <div class="mapper-actions">
+              <button id="mapper-replace-btn" class="btn primary btn-sm" type="button" disabled>Replace Design Table</button>
+              <button id="mapper-append-btn" class="btn secondary btn-sm" type="button" disabled>Append Rows</button>
+              <button id="mapper-cancel-btn" class="btn outline btn-sm" type="button">Cancel</button>
+            </div>
+          </div>
+
+          <div class="table-container">
+            <table id="config-table" class="sheet-grid">
+              <thead>
+                <tr>
+                  <th class="grid-row-num">#</th>
+                  <th id="th-pull">A &middot; Pull-back<br><small>90&deg; &ndash; 200&deg;</small></th>
+                  <th id="th-stop">B &middot; Stop Angle<br><small>90&deg; &ndash; 120&deg;</small></th>
+                  <th id="th-bungee">C &middot; Bungee<br><small>1.0 &ndash; 5.0</small></th>
+                  <th id="th-arm">D &middot; Arm Hole<br><small>1.0 &ndash; 5.0</small></th>
+                  <th id="th-pin">E &middot; Pin Elev<br><small>1.0 &ndash; 5.0</small></th>
+                  <th class="grid-action-hdr" aria-label="Remove"></th>
+                </tr>
+              </thead>
+              <tbody id="config-tbody">
+                <!-- Dynamically populated -->
+              </tbody>
+            </table>
+          </div>
+          <div class="controls row-actions">
+            <div class="run-count-group">
+              <label class="replicates-field" for="run-count-input">
+                Runs
+                <input type="number" id="run-count-input" min="1" max="64" step="1" value="3"
+                       title="Choose how many runs (rows) appear in the design table (1–64).">
+              </label>
+              <button id="set-runs-btn" class="btn secondary" type="button" title="Resize the table to this many runs">Set Runs</button>
+              <button id="add-row-btn" class="btn outline" type="button" title="Append one configuration row">+ Add</button>
+            </div>
+            <input type="file" id="import-csv-input" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain" hidden>
+            <button id="import-csv-btn" class="btn outline" type="button" title="Import run configurations from a CSV or TSV file">📂 Import CSV</button>
+            <button id="paste-table-btn" class="btn outline" type="button" title="Open the import and column-mapping panel for Excel, Minitab, JMP, or CSV">📋 Paste / Map</button>
+            <label class="design-field" for="design-select">
+              Load DOE design
+              <select id="design-select">
+                <option value="">Choose a design&hellip;</option>
+                <option value="frac-iii">Screening &mdash; 2^(5-2) resolution III (8 runs)</option>
+                <option value="pb-12">Screening &mdash; Plackett-Burman (12 runs)</option>
+                <option value="frac-v">De-alias &mdash; 2^(5-1) resolution V (16 runs)</option>
+                <option value="frac-v-cp">2^(5-1) resolution V + 4 centre points (20 runs)</option>
+                <option value="full">Full factorial &mdash; 2^5 (32 runs)</option>
+                <option value="full-cp">Full factorial 2^5 + 4 centre points (36 runs)</option>
+                <option value="bbd">Response surface &mdash; Box-Behnken, 3 factors (15 runs)</option>
+              </select>
+            </label>
+            <button id="load-design-btn" class="btn secondary" type="button">Load</button>
+            <button id="randomise-rows-btn" class="btn outline" type="button" title="Shuffle configuration order to guard against time-order bias">🔀 Randomise Order</button>
+            <button class="btn primary btn-next-step" type="button" data-next="2">Next: Execute &rarr;</button>
+          </div>
         </div>
       </section>
 
-      <!-- Simulation Visualizer Panel -->
-      <section class="simulation-panel">
-        <div class="panel-header">
-          <h2>Catapult Arena &amp; Ballistic Trajectory</h2>
-          <div class="controls">
+      <!-- STEP 2: Execute -->
+      <section class="step-card collapsed" id="step-2" data-step="2">
+        <div class="step-header" role="button" tabindex="0" aria-expanded="false">
+          <div class="step-header-left">
+            <span class="step-num">2</span>
+            <h2>Execute</h2>
+            <span id="step-2-summary" class="step-summary">Not run yet</span>
+          </div>
+          <div class="step-header-right">
+            <button id="toggle-step-2-btn" class="btn outline btn-sm btn-toggle-step" type="button" aria-expanded="false">Expand</button>
+            <button id="clear-step-2-btn" class="btn delete btn-sm btn-clear-step" type="button" title="Clear Step 2 execution results">Clear</button>
+          </div>
+        </div>
+        <div class="step-body simulation-panel">
+          <div class="controls step-toolbar">
             <label class="replicates-field" for="replicates-input">
               Replicates
               <input type="number" id="replicates-input" min="1" max="30" step="1" value="1"
@@ -125,50 +301,244 @@
               <input type="text" id="seed-input" inputmode="numeric" placeholder="random"
                      title="Leave blank for genuine randomness, or enter a number so the same data set can be reproduced.">
             </label>
-            <label class="replicates-field" for="noise-select">
-              Noise
-              <select id="noise-select"
-                      title="Multiplies every random effect in the machine. Raise it and small effects disappear into the scatter; a design that worked before will stop detecting them.">
+            <div class="noise-control-group" title="Scales all 6 random effects on Y (0 = deterministic, 1 = full normal 1x noise; presets up to 5x for Lab 6 power studies).">
+              <span class="replicates-field">
+                <label for="noise-slider">Random Effects</label>
+                <input type="range" id="noise-slider" min="0" max="1" step="0.05" value="1" aria-label="Random effects scale (0 to 1)">
+                <input type="number" id="noise-scale-input" min="0" max="5" step="0.05" value="1" aria-label="Random effects numeric scale">
+              </span>
+              <select id="noise-select" class="noise-preset-select" aria-label="Random effects preset">
               </select>
+            </div>
+            <label class="replicates-field" for="target-input">
+              Target (m)
+              <input type="number" id="target-input" step="0.5" min="0.5" max="50" placeholder="none"
+                     title="Optional target distance drawn on the arena ruler and compared in Config Summary.">
             </label>
-            <button id="launch-btn" class="btn primary">🚀 Run All Configurations</button>
+            <label class="checkbox-field" for="skip-anim-input" title="Skip flight animation and plot results immediately">
+              <input type="checkbox" id="skip-anim-input"> Instant
+            </label>
+            <button id="launch-btn" class="btn primary" type="button">🚀 Run All Configurations</button>
+          </div>
+
+          <div class="canvas-container">
+            <canvas id="sim-canvas" width="850" height="400"></canvas>
+          </div>
+
+          <div class="results-subheader">
+            <div class="panel-title-group">
+              <h3>Results &amp; DOE Responses</h3>
+              <span id="results-count" class="count-badge">0 shots</span>
+              <div class="view-tabs" role="tablist" aria-label="Results view">
+                <button id="tab-raw-btn" class="tab-btn active" type="button" role="tab" aria-selected="true">Raw Shots</button>
+                <button id="tab-summary-btn" class="tab-btn" type="button" role="tab" aria-selected="false">Config Summary</button>
+              </div>
+            </div>
+            <div class="results-actions">
+              <button id="copy-summary-btn" class="btn outline hidden" type="button">📋 Copy Summary</button>
+              <button id="copy-results-btn" class="btn outline" type="button">📋 Copy to Clipboard</button>
+              <button id="export-csv-btn" class="btn secondary" type="button">📥 Export CSV</button>
+              <button class="btn primary btn-next-step" type="button" data-next="3">Next: Analyse &rarr;</button>
+            </div>
+          </div>
+
+          <div id="raw-table-wrap" class="table-container">
+            <table id="results-table">
+              <thead>
+                <tr>
+                  <th>Config / Batch&middot;Rep</th>
+                  <th>Pull-back</th>
+                  <th>Stop</th>
+                  <th>Bungee</th>
+                  <th>Arm Hole</th>
+                  <th>Pin Elev</th>
+                  <th>Distance from Pivot</th>
+                  <th>Predicted &sigma;</th>
+                  <th>Release Velocity</th>
+                </tr>
+              </thead>
+              <tbody id="results-tbody">
+                <!-- Dynamically populated -->
+              </tbody>
+            </table>
+          </div>
+          <div id="summary-table-wrap" class="table-container hidden">
+            <table id="summary-table">
+              <thead>
+                <tr>
+                  <th>Config</th>
+                  <th>Pull-back</th>
+                  <th>Stop</th>
+                  <th>Bungee</th>
+                  <th>Arm Hole</th>
+                  <th>Pin Elev</th>
+                  <th>n</th>
+                  <th>Mean</th>
+                  <th>Observed SD (s)</th>
+                  <th>CV</th>
+                  <th>Predicted &sigma;</th>
+                  <th id="summary-target-col" class="hidden">vs Target</th>
+                </tr>
+              </thead>
+              <tbody id="summary-tbody">
+                <!-- Dynamically populated -->
+              </tbody>
+            </table>
           </div>
         </div>
-        <div class="canvas-container">
-          <canvas id="sim-canvas" width="850" height="400"></canvas>
-        </div>
-        <p id="status-bar" class="status-bar" role="status" aria-live="polite" hidden></p>
       </section>
 
-      <!-- Results Panel -->
-      <section class="results-panel">
-        <div class="panel-header">
-          <h2>Results &amp; DOE Responses (Y's)</h2>
-          <div class="results-actions">
-            <button id="copy-results-btn" class="btn outline">📋 Copy to Clipboard</button>
-            <button id="export-csv-btn" class="btn secondary">📥 Export CSV</button>
-            <button id="clear-results-btn" class="btn delete">Clear Results</button>
+      <!-- STEP 3: Analyse -->
+      <section class="step-card collapsed" id="step-3" data-step="3">
+        <div class="step-header" role="button" tabindex="0" aria-expanded="false">
+          <div class="step-header-left">
+            <span class="step-num">3</span>
+            <h2>Analyse</h2>
+            <span id="step-3-summary" class="step-summary">Waiting for data</span>
+          </div>
+          <div class="step-header-right">
+            <button id="toggle-step-3-btn" class="btn outline btn-sm btn-toggle-step" type="button" aria-expanded="false">Expand</button>
+            <button id="clear-step-3-btn" class="btn delete btn-sm btn-clear-step" type="button" title="Clear Step 3 analysis output">Clear</button>
           </div>
         </div>
-        <div class="table-container">
-          <table id="results-table">
-            <thead>
-              <tr>
-                <th>Config / Batch&middot;Rep</th>
-                <th>Pull-back</th>
-                <th>Stop</th>
-                <th>Bungee</th>
-                <th>Arm Hole</th>
-                <th>Pin Elev</th>
-                <th>Distance from Pivot</th>
-                <th>Predicted &sigma;</th>
-                <th>Release Velocity</th>
-              </tr>
-            </thead>
-            <tbody id="results-tbody">
-              <!-- Dynamically populated -->
-            </tbody>
-          </table>
+        <div id="analysis-body" class="step-body analysis-body">
+          <div class="controls step-toolbar">
+            <label class="replicates-field" for="analysis-response-select">
+              Response
+              <select id="analysis-response-select" class="analysis-select">
+                <option value="mean">Mean distance (m)</option>
+                <option value="variation">Variation ln(s)</option>
+              </select>
+            </label>
+            <label class="replicates-field" for="analysis-model-select">
+              Model
+              <select id="analysis-model-select" class="analysis-select">
+                <option value="auto">Auto</option>
+                <option value="main">Main effects</option>
+                <option value="interaction">Main + 2FI</option>
+                <option value="quadratic">Full quadratic</option>
+              </select>
+            </label>
+            <button id="run-analysis-btn" class="btn secondary" type="button">Run Analysis</button>
+            <button class="btn primary btn-next-step" type="button" data-next="4">Next: Optimise &rarr;</button>
+          </div>
+          <div id="analysis-message" class="analysis-message">Run a design in Step 2 to inspect effects, ANOVA diagnostics, aliasing, and curvature.</div>
+          <div id="analysis-diagnostics" class="diag-grid hidden"></div>
+          <div id="analysis-pareto" class="pareto-box hidden"></div>
+          <div id="analysis-table-wrap" class="table-container hidden"></div>
+          <ul id="analysis-notes" class="analysis-notes hidden"></ul>
+        </div>
+      </section>
+
+      <!-- STEP 4: Optimise (Multi-Target Table) -->
+      <section class="step-card collapsed" id="step-4" data-step="4">
+        <div class="step-header" role="button" tabindex="0" aria-expanded="false">
+          <div class="step-header-left">
+            <span class="step-num">4</span>
+            <h2>Optimise</h2>
+            <span id="step-4-summary" class="step-summary">No targets optimised</span>
+          </div>
+          <div class="step-header-right">
+            <button id="toggle-step-4-btn" class="btn outline btn-sm btn-toggle-step" type="button" aria-expanded="false">Expand</button>
+            <button id="clear-step-4-btn" class="btn delete btn-sm btn-clear-step" type="button" title="Clear Step 4 optimisation results">Clear</button>
+          </div>
+        </div>
+        <div class="step-body analysis-body">
+          <div class="controls step-toolbar">
+            <label class="replicates-field" for="opt-add-target-input">
+              Add Target(s) (m)
+              <input id="opt-add-target-input" class="opt-add-input" type="text" placeholder="e.g. 8, 10, 12"
+                     title="Enter one target distance or a comma-separated list">
+            </label>
+            <button id="opt-add-target-btn" class="btn secondary" type="button">+ Add</button>
+            <label class="replicates-field" for="opt-strategy-select">
+              Strategy
+              <select id="opt-strategy-select" class="analysis-select">
+                <option value="robust">Most Repeatable (Robust)</option>
+                <option value="fragile">Least Repeatable (Fragile)</option>
+              </select>
+            </label>
+            <button id="opt-run-all-btn" class="btn primary" type="button">🎯 Optimise All Targets</button>
+            <button id="opt-send-confirm-btn" class="btn secondary btn-next-step" type="button">Send to Step 5: Confirm &rarr;</button>
+          </div>
+          <div id="opt-message" class="analysis-message">Add one or more target distances (one row per target), then click <em>Optimise All Targets</em>.</div>
+          <div id="opt-table-wrap" class="table-container">
+            <table id="opt-table">
+              <thead>
+                <tr>
+                  <th>Target (m)</th>
+                  <th>Pull-back</th>
+                  <th>Stop</th>
+                  <th>Bungee</th>
+                  <th>Arm Hole</th>
+                  <th>Pin Elev</th>
+                  <th>Pred Mean</th>
+                  <th>Pred SD</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="opt-tbody">
+                <!-- Dynamically populated -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- STEP 5: Confirm (Multi-Target Confirmation Table) -->
+      <section class="step-card collapsed" id="step-5" data-step="5">
+        <div class="step-header" role="button" tabindex="0" aria-expanded="false">
+          <div class="step-header-left">
+            <span class="step-num">5</span>
+            <h2>Confirm</h2>
+            <span id="step-5-summary" class="step-summary">Not confirmed yet</span>
+          </div>
+          <div class="step-header-right">
+            <button id="toggle-step-5-btn" class="btn outline btn-sm btn-toggle-step" type="button" aria-expanded="false">Expand</button>
+            <button id="clear-step-5-btn" class="btn delete btn-sm btn-clear-step" type="button" title="Clear Step 5 confirmation results">Clear</button>
+          </div>
+        </div>
+        <div class="step-body analysis-body">
+          <div class="controls step-toolbar">
+            <label class="replicates-field" for="confirm-replicates-input">
+              Replicates
+              <input id="confirm-replicates-input" type="number" min="1" max="100" step="1" value="30"
+                     title="Confirmation shots per target setting.">
+            </label>
+            <label class="replicates-field" for="confirm-seed-input">
+              Seed
+              <input id="confirm-seed-input" type="text" inputmode="numeric" placeholder="random"
+                     title="Leave blank for fresh randomness, or enter a number to reproduce the confirmation runs.">
+            </label>
+            <span id="confirm-noise-pill" class="count-badge">Random Effects: 1x</span>
+            <button id="confirm-add-row-btn" class="btn outline" type="button">+ Add Row</button>
+            <button id="confirm-run-btn" class="btn primary" type="button">🚀 Run All Confirmations</button>
+            <button id="confirm-copy-btn" class="btn outline" type="button">📋 Copy</button>
+            <button id="confirm-export-btn" class="btn secondary" type="button">📥 Export CSV</button>
+          </div>
+          <div id="confirm-summary-banner" class="analysis-message hidden"></div>
+          <div id="confirm-table-wrap" class="table-container">
+            <table id="confirm-table">
+              <thead>
+                <tr>
+                  <th>Target (m)</th>
+                  <th>Pull-back</th>
+                  <th>Stop</th>
+                  <th>Bungee</th>
+                  <th>Arm Hole</th>
+                  <th>Pin Elev</th>
+                  <th>Pred Mean</th>
+                  <th>Observed Mean &plusmn; 95% CI</th>
+                  <th>Observed SD (CV)</th>
+                  <th>vs Target / Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="confirm-tbody">
+                <!-- Dynamically populated -->
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
     </main>

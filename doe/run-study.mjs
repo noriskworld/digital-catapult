@@ -295,32 +295,53 @@ console.log(`  curvature   : ${curvatureTest(ffA.design, ffA.response)
 const ffCentre = ffBShots.response.filter((_, i) => ffBShots.design[i].every(v => v === 0));
 const ffCentreMean = ffCentre.reduce((a, b) => a + b, 0) / ffCentre.length;
 const ffPeDf = ffCentre.length - 1;
-const ffPeSd = Math.sqrt(ffCentre.reduce((s2, v) => s2 + (v - ffCentreMean) ** 2, 0) / ffPeDf);
+const ffCentrePeSS = ffCentre.reduce((s2, v) => s2 + (v - ffCentreMean) ** 2, 0);
+const ffPeSd = Math.sqrt(ffCentrePeSS / ffPeDf);
 const ffCornerRows = ffBShots.design
   .map((row, i) => (row.some(v => v !== 0) ? i : -1)).filter(i => i >= 0);
-const ffFitB = fit(
-  ffCornerRows.map(i => ffBShots.design[i]),
-  ffCornerRows.map(i => ffBShots.response[i]),
-  'interaction'
-);
-const ffLofF = (ffFitB.residualSS / ffFitB.residualDf) / (ffPeSd ** 2);
+const ffCornerX = ffCornerRows.map(i => ffBShots.design[i]);
+const ffCornerY = ffCornerRows.map(i => ffBShots.response[i]);
+const ffFitB = fit(ffCornerX, ffCornerY, 'interaction');
 const ffCurv = curvatureTest(ffBShots.design, ffBShots.response);
-const ffSe = 2 * ffPeSd / Math.sqrt(ffCornerRows.length);
-const ffFound = ffFitB.terms.filter(t => fPValue((t.effect / ffSe) ** 2, 1, ffPeDf) < 0.05).length;
 
 console.log(`\n2b  the same design plus 4 centre runs = ${ffBShots.response.length} shots`);
 rule();
 console.log(`  the ${ffA.response.length} corner shots are identical to 2a; only the centre runs are new`);
-console.log(`  pure error  : s = ${ffPeSd.toFixed(4)} m on ${ffPeDf} df, from ${ffCentre.length} centre shots`);
-console.log(`  lack of fit : F(${ffFitB.residualDf}, ${ffPeDf}) = ${ffLofF.toFixed(2)},  ` +
-            `p = ${fPValue(ffLofF, ffFitB.residualDf, ffPeDf).toExponential(3)}`);
-console.log(`  curvature   : F(1, ${ffCurv.pureErrorDf}) = ${ffCurv.fStatistic.toFixed(2)},  ` +
-            `p = ${ffCurv.pValue.toExponential(3)}   (centre ${ffCurv.difference < 0 ? 'above' : 'below'} the corners by ` +
-            `${Math.abs(ffCurv.difference).toFixed(3)} m)`);
-console.log(`  effects     : ${ffFound} of ${ffFitB.terms.length} clear significance against pure error`);
-console.log(`\n  Four extra runs, ${(100 * (ffBShots.response.length - ffA.response.length) / ffA.response.length).toFixed(0)}% more shots, and they buy the two diagnostics`);
-console.log('  the bare design cannot produce at all: an error term made of noise, and a');
-console.log('  look at the middle of the design space.');
+if (ffReps === 1) {
+  const ffLofF = (ffFitB.residualSS / ffFitB.residualDf) / (ffPeSd ** 2);
+  const ffSe = 2 * ffPeSd / Math.sqrt(ffCornerRows.length);
+  const ffFound = ffFitB.terms.filter(t => fPValue((t.effect / ffSe) ** 2, 1, ffPeDf) < 0.05).length;
+  console.log(`  pure error  : s = ${ffPeSd.toFixed(4)} m on ${ffPeDf} df, from ${ffCentre.length} centre shots`);
+  console.log(`  lack of fit : F(${ffFitB.residualDf}, ${ffPeDf}) = ${ffLofF.toFixed(2)},  ` +
+              `p = ${fPValue(ffLofF, ffFitB.residualDf, ffPeDf).toExponential(3)}`);
+  console.log(`  curvature   : F(1, ${ffCurv.pureErrorDf}) = ${ffCurv.fStatistic.toFixed(2)},  ` +
+              `p = ${ffCurv.pValue.toExponential(3)}   (centre ${ffCurv.difference < 0 ? 'above' : 'below'} the corners by ` +
+              `${Math.abs(ffCurv.difference).toFixed(3)} m)`);
+  console.log(`  effects     : ${ffFound} of ${ffFitB.terms.length} clear significance against pure error`);
+  console.log(`\n  Four extra runs, ${(100 * (ffBShots.response.length - ffA.response.length) / ffA.response.length).toFixed(0)}% more shots, and they buy the two diagnostics`);
+  console.log('  the bare design cannot produce at all: an error term made of noise, and a');
+  console.log('  look at the middle of the design space.');
+} else {
+  const cornerLof = lackOfFit(ffCornerX, ffCornerY, ffFitB);
+  const pooledPeSS = cornerLof.pureErrorSS + ffCentrePeSS;
+  const pooledPeDf = cornerLof.pureErrorDf + ffPeDf;
+  const pooledPeSd = Math.sqrt(pooledPeSS / pooledPeDf);
+  const ffLofF = (cornerLof.lackOfFitSS / cornerLof.lackOfFitDf) / (pooledPeSd ** 2);
+  const ffSe = 2 * pooledPeSd / Math.sqrt(ffCornerRows.length);
+  const ffFound = ffFitB.terms.filter(t => fPValue((t.effect / ffSe) ** 2, 1, pooledPeDf) < 0.05).length;
+  console.log(`  centre pure error : s = ${ffPeSd.toFixed(4)} m on ${ffPeDf} df (${ffCentre.length} centre shots)`);
+  console.log(`  pooled pure error : s = ${pooledPeSd.toFixed(4)} m on ${pooledPeDf} df (corners + centre)`);
+  console.log(`  lack of fit : F(${cornerLof.lackOfFitDf}, ${pooledPeDf}) = ${ffLofF.toFixed(2)},  ` +
+              `p = ${fPValue(ffLofF, cornerLof.lackOfFitDf, pooledPeDf).toExponential(3)}`);
+  console.log(`  curvature   : F(1, ${ffCurv.pureErrorDf}) = ${ffCurv.fStatistic.toFixed(2)},  ` +
+              `p = ${ffCurv.pValue.toExponential(3)}   (centre ${ffCurv.difference < 0 ? 'above' : 'below'} the corners by ` +
+              `${Math.abs(ffCurv.difference).toFixed(3)} m)`);
+  console.log(`  effects     : ${ffFound} of ${ffFitB.terms.length} clear significance against pooled pure error`);
+  console.log(`\n  Four extra runs, ${(100 * (ffBShots.response.length - ffA.response.length) / ffA.response.length).toFixed(0)}% more shots. Because the corners are replicated, 2a already`);
+  console.log('  had pure error and lack of fit; what the centre runs uniquely buy is the');
+  console.log('  curvature test — a look at the middle of the design space — plus extra');
+  console.log('  pure-error degrees of freedom.');
+}
 
 /* ------------------------------------------------------------------ phase 3 */
 
@@ -387,6 +408,10 @@ if (p3Reps < 2) {
   console.log('  observation of it at all. The second response does not exist in this data.');
   console.log('  Every shot still scatters exactly as much as it did before. What has gone');
   console.log('  is any way to see it, and with it the whole robustness question.');
+} else if (p3.spreads.some(s => !(s > 0))) {
+  console.log('\n\nModel for ln(WITHIN-RUN STANDARD DEVIATION):  NOT AVAILABLE');
+  rule();
+  console.log('  At least one run recorded zero within-run spread, so ln(s) is undefined.');
 } else {
   logSpreadFit = fit(p3Design, p3.spreads.map(Math.log), 'interaction');
   console.log(`\n\nModel for ln(WITHIN-RUN STANDARD DEVIATION), n = ${p3Reps} shots per run`);
@@ -428,14 +453,25 @@ if (predictSpread) {
   // simulator's true sigma, which is instructor-only knowledge and precisely
   // what the experiment failed to buy.
   const onTarget = [];
+  let minMean = Infinity;
+  let maxMean = -Infinity;
   for (let a = -1; a <= 1.0001; a += 0.05) {
     for (let b = -1; b <= 1.0001; b += 0.05) {
       for (let c = -1; c <= 1.0001; c += 0.05) {
         const point = [a, b, c];
-        if (Math.abs(predictMean(point) - TARGET) > 0.02) continue;
+        const predicted = predictMean(point);
+        if (predicted < minMean) minMean = predicted;
+        if (predicted > maxMean) maxMean = predicted;
+        if (Math.abs(predicted - TARGET) > 0.02) continue;
         onTarget.push({ point, sigma: predictSigma(settingsFor(point, RSM_FACTORS), NOISE_SCALE) });
       }
     }
+  }
+  if (onTarget.length === 0) {
+    console.log(`Target ${TARGET.toFixed(2)} m is outside the fitted model's reachable range`);
+    console.log(`over the coded cube (${minMean.toFixed(2)} to ${maxMean.toFixed(2)} m).`);
+    console.log('Pick a --target inside that interval and re-run.');
+    process.exit(0);
   }
   onTarget.sort((x, y) => x.sigma - y.sigma);
   const asSolution = entry => ({

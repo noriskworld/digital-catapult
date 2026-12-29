@@ -1,3 +1,8 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Catapult DOE Lectures · unreplicated revision</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -332,6 +337,7 @@ tr.flag td.k { color: var(--alarm); }
   color: var(--mean); white-space: nowrap; padding-top: 2px;
 }
 .keyline.v b { color: var(--vary); }
+.keyline.a b { color: var(--alarm); }
 .keyline p { margin: 0; color: var(--ink); }
 body.read .keyline { margin-top: 22px; }
 
@@ -485,6 +491,8 @@ body.hidenotes .notes { display: none; }
   .notes { break-before: avoid; }
 }
 </style>
+</head>
+<body>
 
 <header class="topbar">
   <div class="brand">Catapult&nbsp;<span>DOE</span> <small>Lecture&nbsp;Notes</small></div>
@@ -525,7 +533,7 @@ body.hidenotes .notes { display: none; }
     <p>Set expectations about what this course is <em>not</em>. It is not training in how to click through Minitab —
       software runs a factorial for you. The skill being taught is choosing which experiment to run, knowing what that
       choice makes invisible, and reading the result honestly.</p>
-    <p class="ask">Opening question to the room: "If I gave you 67 shots and five knobs, how would you spend them?"
+    <p class="ask">Opening question to the room: "If I gave you 71 shots and five knobs, how would you spend them?"
       Take three answers and write them on the board. Return to them in the closing slide.</p>
   </aside>
 </article>
@@ -559,7 +567,7 @@ body.hidenotes .notes { display: none; }
     <div class="body cols c-wide-r">
       <div>
         <figure>
-          <svg viewBox="0 0 300 250" role="img" aria-label="Two design layouts: one-factor-at-a-time visits five points along two axes from a common base; a factorial visits four corners plus replication.">
+          <svg viewBox="0 0 300 250" role="img" aria-label="Two design layouts: one-factor-at-a-time visits five points along two axes from a common base; a factorial visits all four corners.">
             <text class="ttl" x="0" y="10">One factor at a time</text>
             <rect x="14" y="24" width="112" height="112" fill="none" class="grid"/>
             <line x1="14" y1="136" x2="126" y2="136" class="ax"/>
@@ -603,7 +611,7 @@ body.hidenotes .notes { display: none; }
         <div class="panel">
           <h4>On this machine</h4>
           <p style="margin-bottom:0">Exercise 2 will measure the pull-back × stop-angle interaction at
-            <em class="hl">2.88 m</em> — the second-largest term in the entire model, larger than three of the five
+            <em class="hl">2.69 m</em> — the second-largest term in the entire model, larger than three of the five
             main effects. An OFAT study of this catapult does not merely estimate it poorly. It never asks.</p>
         </div>
       </div>
@@ -613,7 +621,7 @@ body.hidenotes .notes { display: none; }
   </section></div>
   <aside class="notes"><h5>Lecture notes</h5>
     <p class="say">The efficiency argument is the one everybody teaches, and it is the weakest of the three. Doubling
-      your run count is a budget problem. Missing a 2.88 m interaction is a <em>wrong answer</em>, and the report will
+      your run count is a budget problem. Missing a 2.69 m interaction is a <em>wrong answer</em>, and the report will
       not carry any sign that it is wrong.</p>
     <p>Draw the two-factor picture on the board if the slide is not enough. The OFAT explorer walks along the two axes
       from a base point and never occupies the far corner. If the response surface has a ridge running diagonally, the
@@ -717,7 +725,7 @@ body.hidenotes .notes { display: none; }
           interactions between two negligible factors are rare.</p>
         <p><strong>On this machine:</strong> the three largest interactions are AB, AD and AC — every one of them
           contains <em class="hl">A, the largest main effect</em>. The interactions among the weak factors (CD, CE, DE)
-          sit at 0.11%, 0.00% and 0.00%.</p>
+          sit at 0.13%, 0.03% and 0.00%.</p>
         <p style="margin-bottom:0">Heredity is what lets you drop a factor after screening and not worry that you have
           discarded a hidden interaction with it.</p>
       </div>
@@ -737,7 +745,7 @@ body.hidenotes .notes { display: none; }
       also has a strongly significant B, so it satisfies the strong form too. You do not need the terminology unless
       the group is advanced.</p>
     <p class="only"><b>Instructor only</b> — the sparsity number is computable from the effects table on the Exercise 2
-      results slide: A 64.77 + AB 9.75 + B 8.92 + D 6.48 + C 5.05 = 95.0% of total SS across five terms.</p>
+      results slide: A 65.61 + AB 8.34 + B 7.94 + D 6.93 + C 5.91 = 94.7% of total SS across five terms.</p>
   </aside>
 </article>
 
@@ -774,7 +782,7 @@ body.hidenotes .notes { display: none; }
       </div>
     </div>
     <div class="keyline"><b>Watch for</b><p>Reading the effect straight off the coefficient is the single most common
-      arithmetic error in this course. Coefficient 3.711 means an effect of 7.42 m.</p></div>
+      arithmetic error in this course. Coefficient 3.766 means an effect of 7.53 m.</p></div>
   </section></div>
   <aside class="notes"><h5>Lecture notes</h5>
     <p class="say">Do not read this slide aloud line by line. Put it up, give them ninety seconds, then drill the two
@@ -786,8 +794,8 @@ body.hidenotes .notes { display: none; }
       with 32 shots, terms contributing 0.27% come out statistically significant. Significance answers "is it real?";
       contribution answers "do I care?". Students who have only ever been taught <em>p</em> &lt; 0.05 find this
       genuinely destabilising, which is the point.</p>
-    <p class="ask">Quick check before moving on: "A coded model gives b = 1.44 for AB. What is the AB effect, and what
-      does it mean physically?" Answer: 2.88 m, and it means A's effect is 2.88 m bigger at B high than at B low.</p>
+    <p class="ask">Quick check before moving on: "A coded model gives b = 1.34 for AB. What is the AB effect, and what
+      does it mean physically?" Answer: 2.69 m, and it means A's effect is 2.69 m bigger at B high than at B low.</p>
   </aside>
 </article>
 
@@ -825,7 +833,7 @@ body.hidenotes .notes { display: none; }
       <div>
         <div class="panel mean" style="margin-bottom:14px">
           <h4>Distribute it</h4>
-          <p><code>standalone/digital-catapult.html</code> — about 35 kB, committed to the repository, current as
+          <p><code>standalone/digital-catapult.html</code> — about 220 kB, committed to the repository, current as
             built.</p>
           <p style="margin-bottom:0">Rebuild after any physics change with <code>npm run build:standalone</code>. The
             build fails rather than shipping a page that silently does nothing.</p>
@@ -850,7 +858,7 @@ body.hidenotes .notes { display: none; }
           <header>If you do have Node</header>
           <dl>
             <dt>Dev server</dt><dd>npm run dev</dd>
-            <dt>Whole study</dt><dd>node doe/run-study.mjs</dd>
+            <dt>Whole study</dt><dd>node doe/run-study.mjs --reps=1</dd>
             <dt>Power tables</dt><dd>npm run power</dd>
             <dt>Tests</dt><dd>npm test</dd>
           </dl>
@@ -863,8 +871,8 @@ body.hidenotes .notes { display: none; }
         </div>
       </div>
     </div>
-    <div class="keyline"><b>Before you start</b><p>Confirm every screen shows the arena and a Run button. Fix
-      distribution now, not during Exercise 1.</p></div>
+    <div class="keyline"><b>Before you start</b><p>Confirm every screen opens on Step 1 (Design) with the 5-step bar
+      visible, and clicking <em>2. Execute</em> shows the arena and Run button. Fix distribution now, not during Exercise 1.</p></div>
   </section></div>
   <aside class="notes"><h5>Lecture notes</h5>
     <p class="say">The zero-dependency property is not a nice-to-have; it is why this course can run inside a corporate
@@ -935,8 +943,8 @@ body.hidenotes .notes { display: none; }
       that behaves most strangely in the results. Students who understand <em>why</em> before they see the data will
       read the screening result far better.</p>
     <p>Then set the trap deliberately. The mechanism is real but mild — over its own window D moves the ball about
-      2.3 m with almost no curvature, much like B and C. So when Exercise 1 reports <strong>5.19 m</strong> for D, the
-      physical story is sitting right there to explain it, and it is the wrong explanation: 2.88 m of that column is
+      2.3 m with almost no curvature, much like B and C. So when Exercise 1 reports <strong>5.20 m</strong> for D, the
+      physical story is sitting right there to explain it, and it is the wrong explanation: 2.69 m of that column is
       the AB interaction. A plausible mechanism makes a biased estimate <em>more</em> convincing, not less, which is
       the single best reason to know your alias structure before you interpret anything.</p>
     <p>Push the class to predict signs before running anything. Pull-back up, distance up — obvious. Stop angle up
@@ -946,7 +954,44 @@ body.hidenotes .notes { display: none; }
     <p>The two-window warning at the bottom is error number nine on the instructor guide's list of common failures.
       Flag it here and again at the start of Exercise 3. The full factor table appears in the workbook's Appendix A.</p>
     <p class="ask">Ask: "Which factor do you expect to interact with which?" Steer toward A×B. Then tell them you will
-      hold them to it — the answer arrives in Exercise 2 and it is 2.88 m.</p>
+      hold them to it — the answer arrives in Exercise 2 and it is 2.69 m.</p>
+  </aside>
+</article>
+
+<article class="item" data-part="1">
+  <div class="holder"><section class="slide">
+    <div class="eyebrow"><span class="tag">Part 1</span><span class="tag a">Choosing your DOE window</span></div>
+    <h2 class="t">Physical limits are not your DOE levels</h2>
+    <p class="sub">Hardware stops tell you what the catapult <em>can</em> reach. Your &minus;1 and +1 levels are an
+      engineering choice &mdash; driven by your objective and the trade-offs between signal, feasibility, and curvature.</p>
+    <div class="body">
+      <div class="tw"><table>
+        <thead><tr><th style="width:16%">Factor</th><th style="width:14%">Physical limit</th><th style="width:15%">Screening (&minus;1 / +1)</th><th style="width:15%">RSM (&minus;1 / +1)</th><th style="width:40%">Why it sits inside</th></tr></thead>
+        <tbody>
+          <tr class="lead"><td><b>A</b> &middot; Pull-back</td><td class="k">90 &ndash; 200&deg;</td><td class="k">130 &ndash; 190&deg;</td><td class="k">150 &ndash; 190&deg;</td><td>Avoids dud low end &amp; stress near 200&deg;</td></tr>
+          <tr><td><b>B</b> &middot; Stop angle</td><td class="k">90 &ndash; 120&deg;</td><td class="k">95 &ndash; 110&deg;</td><td class="k">95 &ndash; 112&deg;</td><td>Clears A at corners; widened slightly for RSM</td></tr>
+          <tr><td><b>C</b> &middot; Bungee</td><td class="k">1.0 &ndash; 5.0</td><td class="k">2.0 &ndash; 4.0</td><td class="k">1.5 &ndash; 4.5</td><td>Widened around 10 m target (replicated course maps &sigma;(C))</td></tr>
+          <tr><td><b>D</b> &middot; Arm hole</td><td class="k">1.0 &ndash; 5.0</td><td class="k">2.0 &ndash; 4.0</td><td class="k">held at 3.0</td><td>Moderate range for screening; fixed for 3F RSM</td></tr>
+          <tr><td><b>E</b> &middot; Pin elev</td><td class="k">1.0 &ndash; 5.0</td><td class="k">1.5 &ndash; 3.0</td><td class="k">held at 2.25</td><td>Small trim; prevents hitting release ceiling</td></tr>
+        </tbody>
+      </table></div>
+      <div class="cols c2" style="margin-top:12px">
+        <div class="panel">
+          <h4>Too narrow vs. too wide</h4>
+          <p style="margin-bottom:0"><strong>Too narrow:</strong> real effects shrink beneath Lenth's PSE with <code>n = 1</code> and vanish.<br>
+          <strong>Too wide:</strong> corners fail (<code>A = 90&deg;, B = 120&deg;</code> is a 0 m dud), impact scatter spikes, and strong curvature inflates residual error.</p>
+        </div>
+        <div class="panel mean">
+          <h4>Match the window to the goal</h4>
+          <p style="margin-bottom:0">Use a broad, safe interior for <strong>screening</strong>, then re-centre and adjust for <strong>RSM</strong> (and robustness when replicated) &mdash; leaving physical headroom for sequential moves or CCD axial points (&plusmn;&alpha;).</p>
+        </div>
+      </div>
+    </div>
+    <div class="keyline"><b>Try it live</b><p>Edit Low (&minus;1) / High (+1) in Step 1's <em>DOE Levels</em> table, then click any factor pill <code>A&ndash;E</code> to fire live &minus;1 vs +1 comparison shots on the Catapult Studio.</p></div>
+  </section></div>
+  <aside class="notes"><h5>Lecture notes</h5>
+    <p class="say">Pause here and ask: "If the catapult dial runs from 90&deg; to 200&deg;, why didn't we set A = 90 and A = 200?" In an unreplicated (<code>n = 1</code>) course, choosing the wrong window is doubly painful because there is no pure-error yardstick to warn you.</p>
+    <p>Demo the dud corner directly in Step 1's Catapult Studio (A = 90&deg;, B = 120&deg; &rarr; 0 m), then narrow A to 159&ndash;161&deg; (&Delta;Y &approx; 0.26 m, ~1.4&sigma;) and watch the &minus;1 vs +1 comparison shrink inside the &sigma; &approx; 0.19 m noise bell. Range selection trades signal-to-noise against linear-model validity, feasibility, and headroom for sequential moves.</p>
   </aside>
 </article>
 
@@ -1103,9 +1148,8 @@ body.hidenotes .notes { display: none; }
         </div>
         <div class="panel">
           <h4>You will verify this in ten minutes</h4>
-          <p style="margin-bottom:0">Lab 0 fires 20 shots at two settings. The standard deviation at one is
-            <em class="hv">0.22 m</em>; at the other, <em class="hv">0.36 m</em>. Same machine, same day, nothing
-            changed but the dials.</p>
+          <p style="margin-bottom:0">In the replicated course, Lab 0 fires 20 shots at two settings and measures
+            <em class="hv">0.22 m</em> vs <em class="hv">0.36 m</em>. At one shot per setting here, Lab 0 cannot measure <em>s</em> at all &mdash; the difference is still real, just invisible.</p>
         </div>
       </div>
     </div>
@@ -1145,13 +1189,13 @@ body.hidenotes .notes { display: none; }
           third decimals do not.</p>
       </div>
       <div class="panel vary">
-        <h4>Noise · the machine's condition today</h4>
+        <h4>Random Effects (Noise) · the machine's condition today</h4>
         <div class="tw"><table>
           <tbody>
-            <tr><td class="k" style="width:22%">0×</td><td>Perfectly repeatable. Every shot identical.</td></tr>
-            <tr><td class="k">0.5×</td><td>A well-behaved process.</td></tr>
-            <tr class="lead"><td class="k">1×</td><td>As specified. <strong>Use for every exercise here.</strong></td></tr>
-            <tr><td class="k">2–3×</td><td>Poor condition. Small effects start disappearing.</td></tr>
+            <tr><td class="k" style="width:22%">0 (0×)</td><td>Perfectly repeatable. Every shot identical.</td></tr>
+            <tr><td class="k">0–1 slider</td><td>Continuous scale from none (0) to full normal noise (1×).</td></tr>
+            <tr class="lead"><td class="k">1 (1×)</td><td>As specified. <strong>Use for every exercise here.</strong></td></tr>
+            <tr><td class="k">2–3×</td><td>Poor condition preset. Small effects start disappearing.</td></tr>
             <tr><td class="k">5×</td><td>Barely usable without heavy replication.</td></tr>
           </tbody>
         </table></div>
@@ -1160,7 +1204,7 @@ body.hidenotes .notes { display: none; }
       </div>
     </div>
     <div class="keyline"><b>Watch for</b><p>A student whose results are uniformly wider or narrower than everyone
-      else's has almost certainly left the Noise control off 1×. Check this before debugging anything else.</p></div>
+      else's has almost certainly left the Random Effects (Noise) control off 1×. Check this before debugging anything else.</p></div>
   </section></div>
   <aside class="notes"><h5>Lecture notes</h5>
     <p class="say">Two 30-second demonstrations, worth doing live rather than describing. First: fire ten shots at
@@ -1458,10 +1502,10 @@ body.hidenotes .notes { display: none; }
         <div class="runcard">
           <header>Simulator settings</header>
           <dl>
-            <dt>Load design</dt><dd>Screening — 2^(5-2) res III (8 runs)</dd>
+            <dt>Load design</dt><dd>Screening — 2^(5-2) resolution III (8 runs)</dd>
             <dt>Replicates</dt><dd>1</dd>
             <dt>Seed</dt><dd>1001</dd>
-            <dt>Noise</dt><dd>1× — Normal</dd>
+            <dt>Random Effects</dt><dd>1x - Normal</dd>
             <dt>Total shots</dt><dd>8</dd>
             <dt>Export</dt><dd>CSV, one row per shot</dd>
           </dl>
@@ -1517,7 +1561,7 @@ body.hidenotes .notes { display: none; }
       <div>
         <figure>
           <div class="legend"><span><i style="background:var(--mean)"></i>Share of total sum of squares</span></div>
-          <svg viewBox="0 0 560 178" role="img" aria-label="Pareto of screening effects: A 54.8 percent, D 22.7, B 13.5, C 5.3, E 2.5 percent of total sum of squares.">
+          <svg viewBox="0 0 560 178" role="img" aria-label="Pareto of screening effects: A 54.0 percent, D 23.0, B 13.2, C 5.8, E 2.8 percent of total sum of squares.">
             <line x1="36" y1="12" x2="36" y2="164" class="ax"/>
             <text class="lbl" x="0" y="30">A</text>
             <rect x="36" y="18" width="359" height="18" rx="3" fill="var(--mean)"/>
@@ -1640,7 +1684,7 @@ body.hidenotes .notes { display: none; }
       both against.</p>
     <p>Worth knowing: for <em>N</em> = 8, 16 and 32 the Plackett–Burman construction reproduces a regular fractional
       factorial. The design is only genuinely <em>new</em> when <em>N</em> is a multiple of four but not a power of two
-      — 12, 20, 24, 28. The simulator will build any of those sizes, so you can demonstrate the equivalence at
+      — 12, 20, 24 (plus 8 and 16 in <code>doe/designs.js</code>; 12-run is in the browser dropdown), so you can demonstrate the equivalence at
       <em>N</em> = 8 if someone asks.</p>
   </aside>
 </article>
@@ -1683,7 +1727,7 @@ then add one run with every factor low.</span>
             <dt>Load design</dt><dd>Screening — Plackett-Burman (12 runs)</dd>
             <dt>Replicates</dt><dd>1</dd>
             <dt>Seed</dt><dd>1201</dd>
-            <dt>Noise</dt><dd>1× — Normal</dd>
+            <dt>Random Effects</dt><dd>1x - Normal</dd>
             <dt>Total shots</dt><dd>12</dd>
             <dt>Levels</dt><dd>as Exercise 1</dd>
           </dl>
@@ -1696,7 +1740,7 @@ then add one run with every factor low.</span>
         </div>
       </div>
     </div>
-    <div class="keyline"><b>Fit</b><p>Main effects only, to the 36 individual shots — the same model form as the
+    <div class="keyline"><b>Fit</b><p>Main effects only, to the 12 individual shots — the same model form as the
       8-run screen, so the two are directly comparable.</p></div>
   </section></div>
   <aside class="notes"><h5>Lecture notes</h5>
@@ -1944,7 +1988,7 @@ then add one run with every factor low.</span>
         <h4>It genuinely delivers</h4>
         <ul style="margin-bottom:0">
           <li><strong>A ranking.</strong> The ordering of the big factors is broadly right, and A really is dominant.</li>
-          <li><strong>A drop decision.</strong> Something contributing 2.5% is a defensible candidate to fix and stop
+          <li><strong>A drop decision.</strong> Something contributing 2.8% is a defensible candidate to fix and stop
             studying.</li>
           <li><strong>Two residual degrees of freedom</strong> — and they are left-over contrast, not pure error.
             Nothing here was fired twice.</li>
@@ -1959,7 +2003,7 @@ then add one run with every factor low.</span>
             the design, not of the data.</li>
           <li><strong>Any warning that it happened.</strong> Aliasing does not inflate <em>p</em>-values or dent R². The
             output looks identical either way.</li>
-          <li><strong>An interaction estimate.</strong> Saturated: there is nowhere to put one.</li>
+          <li><strong>An interaction estimate.</strong> No degrees of freedom are left to separate interactions.</li>
           <li><strong>A curvature check.</strong> No centre points, and two levels cannot see a bend.</li>
         </ul>
       </div>
@@ -1970,7 +2014,7 @@ then add one run with every factor low.</span>
   </section></div>
   <aside class="notes"><h5>Lecture notes</h5>
     <p class="say">The load-bearing sentence: <em>aliasing does not degrade any diagnostic you would normally check.</em>
-      R² stays high. <em>p</em>-values stay tiny. Residuals look fine. There is no plot you can draw and no statistic
+      R² stays high. In the replicated run <em>p</em>-values stay tiny; here with <em>n</em> = 1, C (<em>p</em> = 0.094), E (<em>p</em> = 0.172), and most PB-12 terms sit above 0.05 because bias inflates the residual. There is no plot you can draw and no statistic
       you can compute from this data set that reveals the problem. The only protection is having derived the alias
       structure in advance.</p>
     <p>This is why "trusting a resolution III design" is the most common conceptual failure in the whole course. It is
@@ -2021,7 +2065,7 @@ then add one run with every factor low.</span>
     <div class="body cols c-wide-r">
       <div>
         <figure>
-          <svg viewBox="0 0 260 235" role="img" aria-label="A cube with eight corners: a full factorial visits all eight; a half fraction visits four, marked as a tetrahedron.">
+          <svg viewBox="0 0 260 235" role="img" aria-label="A cube with eight corners: a full factorial visits all eight; a half fraction visits four.">
             <text class="ttl" x="0" y="10">Full factorial · all corners</text>
             <g stroke="var(--line)" stroke-width="1.2" fill="none">
               <path d="M30 60 L100 60 L100 130 L30 130 Z"/>
@@ -2088,10 +2132,10 @@ then add one run with every factor low.</span>
         <div class="runcard">
           <header>Simulator settings</header>
           <dl>
-            <dt>Load design</dt><dd>Full factorial 2^5 (32 runs)</dd>
+            <dt>Load design</dt><dd>Full factorial — 2^5 (32 runs)</dd>
             <dt>Replicates</dt><dd>1</dd>
             <dt>Seed</dt><dd>4004</dd>
-            <dt>Noise</dt><dd>1× — Normal</dd>
+            <dt>Random Effects</dt><dd>1x - Normal</dd>
             <dt>Total shots</dt><dd>32</dd>
             <dt>Levels</dt><dd>as Exercise 1</dd>
           </dl>
@@ -2105,7 +2149,7 @@ then add one run with every factor low.</span>
       <div>
         <div class="panel mean" style="margin-bottom:12px">
           <h4>Fit</h4>
-          <p style="margin-bottom:0">All <strong>5 main effects and all 10 two-factor interactions</strong>, to the 96
+          <p style="margin-bottom:0">All <strong>5 main effects and all 10 two-factor interactions</strong>, to the 32
             individual shots. Report effect, <em>p</em>, and percent contribution for each of the 15 terms.</p>
         </div>
         <div class="panel vary" style="margin-bottom:12px">
@@ -2323,7 +2367,7 @@ then add one run with every factor low.</span>
             <span><i style="background:var(--alarm)"></i>2<sup>5−2</sup> res III · 8 shots</span>
             <span><i style="background:var(--alarm);opacity:.4;outline:1px solid var(--alarm)"></i>Plackett–Burman · 12 shots</span>
           </div>
-          <svg viewBox="0 0 470 240" role="img" aria-label="Estimation error by design. The regular resolution three design overestimates every effect, worst on D at 2.76 metres. The Plackett-Burman underestimates every effect, worst on D at 1.00 metres.">
+          <svg viewBox="0 0 470 240" role="img" aria-label="Estimation error by design. The regular resolution three design overestimates every effect, worst on D at 2.76 metres. The Plackett-Burman underestimates every effect, worst on E at -1.08, C at -1.01, and D at -1.00 metres.">
             <line x1="250" y1="16" x2="250" y2="214" class="ax"/>
             <text class="lbl" x="120" y="230">−2</text><text class="lbl" x="182" y="230">−1</text>
             <text class="lbl" x="244" y="230">0</text><text class="lbl" x="302" y="230">+1</text><text class="lbl" x="362" y="230">+2</text>
@@ -2419,7 +2463,7 @@ then add one run with every factor low.</span>
             <span><i style="background:var(--mean)"></i>Stop angle high (110°)</span>
             <span><i style="background:var(--mean);opacity:.45"></i>Stop angle low (95°)</span>
           </div>
-          <svg viewBox="0 0 500 270" role="img" aria-label="Interaction plot. At low stop angle, distance rises from 3.67 to 8.22 metres as pull-back increases. At high stop angle it rises from 3.55 to 13.85 metres. The lines diverge sharply.">
+          <svg viewBox="0 0 500 270" role="img" aria-label="Interaction plot. At low stop angle, distance rises from 3.63 to 8.48 metres as pull-back increases. At high stop angle it rises from 3.56 to 13.78 metres. The lines diverge sharply.">
             <line x1="70" y1="40" x2="70" y2="230" class="ax"/>
             <line x1="70" y1="230" x2="430" y2="230" class="ax"/>
             <line x1="70" y1="163" x2="430" y2="163" class="grid"/>
@@ -2432,21 +2476,21 @@ then add one run with every factor low.</span>
             <text class="lbl" x="72" y="250">A low · 130°</text>
             <text class="lbl" x="352" y="250">A high · 190°</text>
 
-            <line x1="110" y1="191" x2="390" y2="130" stroke="var(--mean)" stroke-width="2.5" stroke-opacity=".45"/>
-            <line x1="110" y1="193" x2="390" y2="55" stroke="var(--mean)" stroke-width="2.5"/>
+            <line x1="110" y1="184" x2="390" y2="123" stroke="var(--mean)" stroke-width="2.5" stroke-opacity=".45"/>
+            <line x1="110" y1="185" x2="390" y2="55" stroke="var(--mean)" stroke-width="2.5"/>
 
-            <circle cx="110" cy="191" r="6" fill="var(--mean)" fill-opacity=".45" stroke="var(--surface)" stroke-width="2"/>
-            <circle cx="390" cy="130" r="6" fill="var(--mean)" fill-opacity=".45" stroke="var(--surface)" stroke-width="2"/>
-            <circle cx="110" cy="193" r="6" fill="var(--mean)" stroke="var(--surface)" stroke-width="2"/>
+            <circle cx="110" cy="184" r="6" fill="var(--mean)" fill-opacity=".45" stroke="var(--surface)" stroke-width="2"/>
+            <circle cx="390" cy="123" r="6" fill="var(--mean)" fill-opacity=".45" stroke="var(--surface)" stroke-width="2"/>
+            <circle cx="110" cy="185" r="6" fill="var(--mean)" stroke="var(--surface)" stroke-width="2"/>
             <circle cx="390" cy="55" r="6" fill="var(--mean)" stroke="var(--surface)" stroke-width="2"/>
 
-            <text class="val" x="74" y="180">3.56</text>
-            <text class="val" x="74" y="212">3.63</text>
+            <text class="val" x="74" y="176">3.56</text>
+            <text class="val" x="74" y="205">3.63</text>
             <text class="val" x="400" y="52">13.78</text>
-            <text class="val" x="400" y="134">8.48</text>
+            <text class="val" x="400" y="127">8.48</text>
 
-            <line x1="410" y1="55" x2="410" y2="130" stroke="var(--alarm)" stroke-width="1.5"/>
-            <text class="val" x="416" y="96" fill="var(--alarm)">gap</text>
+            <line x1="410" y1="55" x2="410" y2="123" stroke="var(--alarm)" stroke-width="1.5"/>
+            <text class="val" x="416" y="93" fill="var(--alarm)">gap</text>
           </svg>
           <figcaption>Non-parallel lines are the interaction. At A low the stop angle barely matters; at A high it is
             worth 5.3 m.</figcaption>
@@ -2585,7 +2629,7 @@ then add one run with every factor low.</span>
           <h4>What that 0.509 m is made of</h4>
           <p><strong>1 · Higher-order interactions.</strong> We modelled 15 of 31 estimable effects. The 16 three-,
             four- and five-factor terms went into the residual — real, structural signal.</p>
-          <p style="margin-bottom:0"><strong>2 · Shot-to-shot noise</strong>, roughly 0.16 m — a number this
+          <p style="margin-bottom:0"><strong>2 · Shot-to-shot noise</strong>, expected <em>n</em> = 2 sample SD roughly 0.16 m (true &sigma; &approx; 0.19&ndash;0.22 m) — a number this
             experiment has no way to know. <strong>The mixture cannot be separated</strong>, and every <em>F</em> test
             divides by it anyway.</p>
         </div>
@@ -2618,7 +2662,7 @@ then add one run with every factor low.</span>
       on the decision the model supports — and now it also depends on a judgement about how much of that residual is
       noise, made without evidence.</p>
     <p class="ask">Ask: "How would you detect curvature with a two-level design?" You cannot, from the corners alone —
-      you must add runs at the centre. Which is exactly the transition to Part 4, and the one test that still works.</p>
+      you must add runs at the centre. Which is exactly the transition to Exercise 2b (adding four centre points), and the one test that still works.</p>
   </aside>
 </article>
 
@@ -2633,7 +2677,7 @@ then add one run with every factor low.</span>
         <div class="runcard" style="margin-bottom:12px">
           <header>Simulator settings</header>
           <dl>
-            <dt>Load design</dt><dd>Full factorial 2^5 + 4 centre points</dd>
+            <dt>Load design</dt><dd>Full factorial — 2^5 + 4 centre points (36 runs)</dd>
             <dt>Runs</dt><dd>32 corners + 4 centre</dd>
             <dt>Replicates</dt><dd>1</dd>
             <dt>Seed</dt><dd>4004 — unchanged</dd>
@@ -2833,7 +2877,7 @@ then add one run with every factor low.</span>
     <div class="body cols c-wide-r">
       <div>
         <figure>
-          <svg viewBox="0 0 300 210" role="img" aria-label="A domed response curve with a straight line fitted through its two endpoints. The line matches at the corners but under-predicts the centre by 0.85 metres.">
+          <svg viewBox="0 0 300 210" role="img" aria-label="A domed response curve with a straight line fitted through its two endpoints. The line matches at the corners but under-predicts the centre by 0.71 metres.">
             <line x1="34" y1="170" x2="272" y2="170" class="ax"/>
             <line x1="34" y1="20" x2="34" y2="170" class="ax"/>
             <text class="lbl" x="30" y="188">low</text>
@@ -2916,7 +2960,7 @@ then add one run with every factor low.</span>
   <div class="holder"><section class="slide">
     <div class="eyebrow"><span class="tag">Exercise 3</span><span>Choosing the design</span></div>
     <h2 class="t sm">Box-Behnken, and why not a central composite</h2>
-    <div class="body cols c2">
+    <div class="body cols c3">
       <div>
         <figure>
           <svg viewBox="0 0 170 200" role="img" aria-label="Box-Behnken design: points at the midpoint of each cube edge, plus centre runs. No corners are visited.">
@@ -2972,8 +3016,8 @@ then add one run with every factor low.</span>
         <div class="panel mean" style="margin-bottom:12px">
           <h4>Why Box-Behnken here</h4>
           <ul style="margin-bottom:0">
-            <li><strong>It never sets two factors to their extremes at once.</strong> No corner runs, so no
-              simultaneously maximum pull-back and maximum stop angle.</li>
+            <li><strong>It never sets all three factors to their extremes at once.</strong> No cube-corner runs
+              (&plusmn;1, &plusmn;1, &plusmn;1), so no simultaneously maximum pull-back, stop angle, and band tension.</li>
             <li><strong>Three levels, not five.</strong> Easier on a machine with discrete positions.</li>
             <li><strong>It stays inside the declared window.</strong> A CCD's axial points sit beyond it — at pull-back
               angles this machine may not reach.</li>
@@ -2994,7 +3038,7 @@ then add one run with every factor low.</span>
       axial and centre runs to the design you already have. Box-Behnken cannot be grown that way — it is a design you
       commit to up front.</p>
     <p>The corner-avoidance argument is not merely theoretical on physical equipment. On a real catapult, maximum
-      pull-back combined with maximum band tension is exactly the setting that snaps something. Every experienced
+      pull-back combined with maximum stop angle and maximum band tension (&plusmn;1, &plusmn;1, &plusmn;1) is exactly the setting that snaps something. Every experienced
       engineer in the room will recognise the constraint.</p>
     <p>Run counts for reference, in case someone asks how this scales: Box-Behnken is 15 runs for 3 factors, 27 for 4,
       46 for 5. It is not available for 2 factors at all — with two factors, use a CCD or a 3² factorial.</p>
@@ -3012,10 +3056,10 @@ then add one run with every factor low.</span>
         <div class="runcard" style="margin-bottom:12px">
           <header>Simulator settings</header>
           <dl>
-            <dt>Load design</dt><dd>Box-Behnken, 3 factors (15 runs)</dd>
+            <dt>Load design</dt><dd>Response surface — Box-Behnken, 3 factors (15 runs)</dd>
             <dt>Replicates</dt><dd>1</dd>
             <dt>Seed</dt><dd>3003</dd>
-            <dt>Noise</dt><dd>1× — Normal</dd>
+            <dt>Random Effects</dt><dd>1x - Normal</dd>
             <dt>Total shots</dt><dd>15</dd>
             <dt>D · Arm hole</dt><dd>fixed at 3.0</dd>
             <dt>E · Pin</dt><dd>fixed at 2.25</dd>
@@ -3169,7 +3213,7 @@ Distance = <span class="c">9.4107</span>
         </div>
         <div class="panel">
           <h4>Which failure is more dangerous?</h4>
-          <p style="margin-bottom:0">Ask the room directly. Exercise 2's saturated design <em>refused</em> to give a
+          <p style="margin-bottom:0">Ask the room directly. A saturated 2<sup>5−1</sup> res V design at <em>n</em> = 1 <em>refused</em> to give a
             <em>p</em>-value — obstructive, and honest about it. This one hands over a comfortable 0.711.
             <strong>A test with no power does not stay silent. It returns "fine".</strong></p>
         </div>
@@ -3226,20 +3270,20 @@ Distance = <span class="c">9.4107</span>
             <text class="lbl" x="46" y="46">+1</text>
             <text class="ttl" x="70" y="30">B · stop angle (coded) ↑     C held at 0</text>
 
-            <polyline points="95.2,40 98.6,62.5 106,85 118.1,107.5 137.1,130 165.4,152.5 206.8,175 272.5,197.5 388.6,220"
+            <polyline points="84.4,40 93.5,62.5 106.5,85 124.4,107.5 148.7,130 181.8,152.5 227.4,175 292,197.5 388.3,220"
               fill="none" stroke="var(--ink-2)" stroke-width="1.6" stroke-opacity=".5" stroke-dasharray="4 4"/>
-            <text class="val" x="98" y="54" fill="var(--ink-2)">8 m</text>
+            <text class="val" x="94" y="54" fill="var(--ink-2)">8 m</text>
 
-            <polyline points="190.2,40 201.2,62.5 218,85 242.3,107.5 277.7,130 329.2,152.5 409.8,175"
+            <polyline points="185.4,40 202.5,62.5 225,85 254.5,107.5 293.4,130 345.4,152.5 416.9,175"
               fill="none" stroke="var(--mean)" stroke-width="3"/>
             <text class="val" x="196" y="56" fill="var(--mean)">10 m</text>
 
-            <polyline points="292.3,40 313.2,62.5 342,85 383.6,107.5"
+            <polyline points="289,40 314.8,62.5 347.8,85 390.3,107.5"
               fill="none" stroke="var(--ink-2)" stroke-width="1.6" stroke-opacity=".5" stroke-dasharray="4 4"/>
             <text class="val" x="298" y="56" fill="var(--ink-2)">12 m</text>
 
-            <circle cx="207" cy="72" r="6" fill="var(--mean)" stroke="var(--surface)" stroke-width="2"/>
-            <text class="val" x="218" y="76">C = 0 solution</text>
+            <circle cx="275" cy="120" r="6" fill="var(--mean)" stroke="var(--surface)" stroke-width="2"/>
+            <text class="val" x="285" y="116">C = 0 solution</text>
           </svg>
           <figcaption>Slice at C = 0. Move C and the whole curve moves — the full solution set is two-dimensional.</figcaption>
         </figure>
@@ -3466,12 +3510,12 @@ Distance = <span class="c">9.4107</span>
     <div class="body cols c-wide-l">
       <div>
         <div class="tw"><table>
-          <thead><tr><th class="n">Noise</th><th class="n">Typical s</th><th class="n">E effect</th><th class="n"><em>p</em> for E</th><th class="n">C effect</th><th class="n"><em>p</em> for C</th></tr></thead>
+          <thead><tr><th class="n">Noise</th><th class="n">A <em>p</em></th><th class="n">E effect</th><th class="n"><em>p</em> for E</th><th class="n">C effect</th><th class="n"><em>p</em> for C</th></tr></thead>
           <tbody>
-            <tr><td class="n">0.5×</td><td class="n">0.079</td><td class="n">1.598</td><td class="n">0.175</td><td class="n">2.473</td><td class="n">0.0858</td></tr>
-            <tr><td class="n">1×</td><td class="n">0.159</td><td class="n">1.571</td><td class="n">0.168</td><td class="n">2.366</td><td class="n">0.0857</td></tr>
-            <tr><td class="n">3×</td><td class="n">0.476</td><td class="n">1.456</td><td class="n">0.136</td><td class="n">1.921</td><td class="n">0.0855</td></tr>
-            <tr><td class="n">5×</td><td class="n">0.792</td><td class="n">1.329</td><td class="n">0.100</td><td class="n">1.450</td><td class="n">0.0862</td></tr>
+            <tr><td class="n">0.5×</td><td class="n">0.0090</td><td class="n">1.598</td><td class="n">0.175</td><td class="n">2.473</td><td class="n">0.0858</td></tr>
+            <tr><td class="n">1×</td><td class="n">0.0081</td><td class="n">1.571</td><td class="n">0.168</td><td class="n">2.366</td><td class="n">0.0857</td></tr>
+            <tr><td class="n">3×</td><td class="n">0.0050</td><td class="n">1.456</td><td class="n">0.136</td><td class="n">1.921</td><td class="n">0.0855</td></tr>
+            <tr><td class="n">5×</td><td class="n">0.0027</td><td class="n">1.329</td><td class="n">0.100</td><td class="n">1.450</td><td class="n">0.0862</td></tr>
           </tbody>
         </table></div>
         <p style="font-size:13px;color:var(--muted);margin:8px 0 0">2<sup>5−2</sup> res III, 8 runs × 1, seed 6001.
@@ -3563,7 +3607,7 @@ Distance = <span class="c">9.4107</span>
             unbiased one.</strong></p>
         </div>
         <div class="panel" style="margin-bottom:12px">
-          <h4>A saturated design has three ways out</h4>
+          <h4>A saturated 2<sup>5−1</sup> res V (<em>n</em> = 1) has three ways out</h4>
           <div class="tw"><table>
             <tbody>
               <tr><td style="width:52%">Pool terms into the residual</td><td class="n">2–5 of 15 found</td></tr>
@@ -3622,12 +3666,13 @@ Distance = <span class="c">9.4107</span>
         <div class="tw"><table>
           <thead><tr><th class="n">#</th><th>Error</th></tr></thead>
           <tbody>
-            <tr><td class="n">7</td><td><strong>Reporting a boundary optimum as an interior one.</strong> C = −1 means "go softer than we tested", not "1.50 is optimal".</td></tr>
+            <tr><td class="n">7</td><td><strong>Reporting a boundary optimum as an interior one.</strong> (Applies when replicated.) C = −1 means "go softer than we tested", not "1.50 is optimal".</td></tr>
             <tr><td class="n">8</td><td><strong>Skipping confirmation.</strong> A model is a hypothesis until tested at a setting it has never seen.</td></tr>
             <tr><td class="n">9</td><td><strong>Mixing up the two factor windows.</strong> Screening and RSM use different low/high values for A, B and C.</td></tr>
             <tr><td class="n">10</td><td><strong>Regressing on "Predicted σ".</strong> It is a model output. Fit variation to measured standard deviations only.</td></tr>
             <tr><td class="n">11</td><td><strong>Treating noise as a sixth factor.</strong> It is a property of the machine, not a setting you optimise.</td></tr>
             <tr class="flag"><td class="n">12</td><td><strong>Concluding a factor is absent because <em>p</em> &gt; 0.05.</strong> Failing to detect is not demonstrating absence.</td></tr>
+            <tr><td class="n">13</td><td><strong>Equating physical limits with DOE &minus;1 / +1 levels.</strong> Stops cause dud corners and curvature; timid windows hide effects under Lenth's PSE.</td></tr>
           </tbody>
         </table></div>
       </div>
@@ -3638,7 +3683,7 @@ Distance = <span class="c">9.4107</span>
   <aside class="notes"><h5>Lecture notes</h5>
     <p class="say">Hand this list out at the start of the day rather than the end. It reads as a checklist, and
       students who have it in front of them during the labs make roughly half as many of these mistakes.</p>
-    <p>Errors 1 and 12 are flagged because they are conceptual rather than procedural. The other ten are things people
+    <p>Errors 1 and 12 are flagged because they are conceptual rather than procedural. The other eleven are things people
       do wrong and then fix. These two are things people believe, and belief survives being corrected once.</p>
     <p>The marking note is worth saying out loud to the class before they write their reports. It changes the incentive
       from "produce a clean-looking result" to "produce an honest one", and the reports get markedly better.</p>
@@ -3676,7 +3721,7 @@ Distance = <span class="c">9.4107</span>
       </div>
       <div class="panel alarm" style="margin-top:20px">
         <h4>And the honest limit</h4>
-        <p style="margin-bottom:0">None of this makes unreplicated designs wrong. 67 shots mapped a curved surface and
+        <p style="margin-bottom:0">None of this makes unreplicated designs wrong. 71 shots mapped a curved surface and
           ranked five factors. It makes them <strong>a different instrument</strong> — one that measures means and
           cannot measure how well. Knowing which you are holding is the job.</p>
       </div>
@@ -3684,11 +3729,11 @@ Distance = <span class="c">9.4107</span>
   </section></div>
   <aside class="notes"><h5>Lecture notes</h5>
     <p class="say">Return to the three answers you wrote on the board during the title slide, when you asked how they
-      would spend 67 shots and five knobs. Almost nobody proposes a sequence of three experiments with different
+      would spend 71 shots and five knobs. Almost nobody proposes a sequence of three experiments with different
       purposes. Almost everybody proposes one big one. That gap is what the day was for.</p>
     <p>The closing panel is the one to end on rather than the four numbered points. Students finish a DOE course
       believing the method is unboundedly powerful. It is not: it optimises the process you have. When the robust
-      optimum still leaves you with σ = 0.21 m, the remaining variation is a property of the hardware, and the next
+      optimum still leaves you with σ = 0.20 m, the remaining variation is a property of the hardware, and the next
       move is engineering rather than statistics. Saying so is what separates a competent practitioner from someone
       running software.</p>
     <p class="ask">Final question, if there is time: "You have 150 shots and the same problem on a new machine. How do
@@ -3714,7 +3759,7 @@ Distance = <span class="c">9.4107</span>
             <tr class="lead"><td>2b · + centre points</td><td>2<sup>5</sup> + 4 CP</td><td class="n">36</td><td class="n">1</td><td class="n">36</td><td class="n">4004</td></tr>
             <tr class="lead"><td>3 · Response surface</td><td>Box-Behnken, 3 factors</td><td class="n">15</td><td class="n">1</td><td class="n">15</td><td class="n">3003</td></tr>
             <tr><td>· Confirmation</td><td>2 ridge ends</td><td class="n">2</td><td class="n">600</td><td class="n">1200</td><td class="n">99991</td></tr>
-            <tr><td>· Power</td><td>res III, varied noise</td><td class="n">8</td><td class="n">1–2</td><td class="n">~900</td><td class="n">6001 / 6004</td></tr>
+            <tr><td>· Power</td><td>res III, varied noise</td><td class="n">8</td><td class="n">1–2</td><td class="n">~232</td><td class="n">6001 / 6004</td></tr>
           </tbody>
         </table></div>
         <p style="font-size:13px;color:var(--muted);margin:12px 0 0">Noise at <strong>1×</strong> throughout except the
@@ -3744,7 +3789,7 @@ Distance = <span class="c">9.4107</span>
         </div>
       </div>
     </div>
-    <div class="keyline"><b>If you change the physics</b><p>Regenerate with <code>node doe/run-study.mjs --write</code>
+    <div class="keyline"><b>If you change the physics</b><p>Regenerate with <code>node doe/run-study.mjs --reps=1 --out=course/data-n1 --write</code>
       and update the answer key. Every number in this deck is tied to these seeds.</p></div>
   </section></div>
   <aside class="notes"><h5>Lecture notes</h5>
@@ -3926,3 +3971,5 @@ Distance = <span class="c">9.4107</span>
   render();
 })();
 </script>
+</body>
+</html>

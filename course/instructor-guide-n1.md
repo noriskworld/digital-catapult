@@ -2,8 +2,10 @@
 
 A companion to [instructor-guide.md](instructor-guide.md), not a replacement.
 Every design in the course is run here with **one shot per design point**. The
-factor windows, the seeds, the generators and the order of the labs are all
-unchanged; only the replicate count moves.
+factor windows, the seeds and the generators are unchanged; only the replicate
+count moves (which inserts the 32-run full factorial as **Lab 3**, shifts
+Box-Behnken RSM to **Lab 4** and Optimisation to **Lab 5**, and folds
+Confirmation into comparing the two ridge ends since the variation lab vanishes).
 
 Regenerate everything in this file with:
 
@@ -14,6 +16,11 @@ node doe/run-study.mjs --reps=1 --out=course/data-n1 --write
 Data sets live in [data-n1/](data-n1/), including
 `full-factorial-2^5-plus-4cp.csv` for Exercise 2b. The replicated course is
 untouched and still regenerates with a bare `node doe/run-study.mjs --write`.
+
+> **In the browser app:** Step 3 (*Analyse*) automatically falls back to
+> Lenth's PSE on saturated `n = 1` designs and computes curvature whenever
+> replicated centre points are included. Use Step 1's *Import CSV* button to
+> load any file from `course/data-n1/` directly.
 
 ## Why this revision exists
 
@@ -37,6 +44,13 @@ turns out to be worth more than any amount of pooling (see Lab 2, Route 2).
 Lab 4's three centre runs give 2 df, which is enough to run a lack-of-fit test
 and not enough for it to mean anything. The practical rule to take away:
 **if you must run unreplicated, replicate the centre.**
+
+> **Range choice hurts twice when `n = 1`.** Physical limits are *not* your DOE
+> `−1 / +1` levels. With zero replicates, choosing a timid, overly narrow window
+> shrinks true effects beneath Lenth's PSE so real drivers disappear; stretching
+> out to physical stops injects strong curvature and dud corners (e.g.,
+> `A = 90°, B = 120°`) that inflate the residual error with zero pure-error df
+> to diagnose it. Pick a feasible interior window matched to the phase's goal.
 
 ---
 
@@ -187,9 +201,9 @@ Two warnings worth stating to the room:
   that follows.** The honest version pre-specifies the pooled set from
   subject-matter knowledge (here: effect heredity says interactions among
   inactive factors are negligible), not from the sorted effect list.
-- Even the best of these rows has an error SD of 1.26 m against a true
-  shot-to-shot SD near 0.16 m. The denominator is roughly eight times too big
-  no matter which row you pick.
+- Even the best of these rows has an error SD of 1.26 m against an expected
+  `n = 2` sample SD near 0.16 m (true `σ ≈ 0.19–0.22 m`). The denominator is
+  roughly seven to eight times too big no matter which row you pick.
 
 #### Route 2 — the centre points (an error term made of actual noise)
 

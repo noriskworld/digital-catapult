@@ -7,7 +7,7 @@ have to. This describes how to get it to them.
 
 ## The short version
 
-**`standalone/digital-catapult.html` is the whole application in one 35 kB
+**`standalone/digital-catapult.html` is the whole application in one ~220 kB
 file.** No installer, no server, no dependencies, no internet connection. Send
 it to someone and they double-click it.
 
@@ -70,7 +70,7 @@ gets the new version immediately.
 The file works from disk. Any of these are fine:
 
 - **Microsoft Teams** — upload to a channel's *Files* tab. Members download and open.
-- **Email** — 35 kB, well under any attachment limit. Some gateways strip or
+- **Email** — ~220 kB, well under any attachment limit. Some gateways strip or
   rename `.html` attachments; if yours does, zip it first.
 - **Network share / shared drive** — put it in a folder and send the path.
   Opening directly from a UNC path (`\\server\share\file.html`) usually works;
@@ -174,7 +174,7 @@ opening the file in a text editor:
   IndexedDB. Closing the tab discards everything.
 - **No user data collected or transmitted.** The only data that leaves the page
   does so because the user pressed *Export CSV* or *Copy to Clipboard*.
-- **Readable source.** 35 kB, and the unminified source is in this repository.
+- **Readable source.** ~220 kB, and the unminified source is in this repository.
 
 To verify the first two claims yourself:
 
@@ -212,6 +212,6 @@ together.
 | Page opens as text, or downloads instead of running | Served with the wrong content type, or previewed inside a web app | Save it to disk and open it from there |
 | Nothing happens on *Run* | Very old browser | Use Chrome, Edge, Firefox or Safari |
 | *Copy to Clipboard* reports it was blocked | Managed browser policy denies clipboard access | Use *Export CSV* — same data, as a file |
-| Numbers differ from the workbook | Seed empty, rows entered in a different order, or the *Noise* control moved off `1x` | Use *Load DOE design*, set the seed the lab specifies, and check Noise is `1x — Normal` |
-| Every replicate is identical | *Noise* is set to `0x` | Set it back to `1x` unless you are doing Lab 6 |
+| Numbers differ from the workbook | Seed empty, rows entered in a different order, or *Random Effects* (Noise) moved off `1` | Use *Load DOE design*, set the seed the lab specifies, and check *Random Effects* is `1` (`1x - Normal`) |
+| Every replicate is identical | *Random Effects* (Noise) is set to `0` | Set it back to `1` (`1x - Normal`) unless you are doing Lab 6 |
 | Canvas is blurry | Browser zoom set to a fractional level | Reset zoom to 100% |

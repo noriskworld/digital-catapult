@@ -21,6 +21,7 @@ course/quarto/*_files/
 # people without npm download and open. See DEPLOYMENT.md.
 
 # Editor directories and files
+.claude/
 .vscode/*
 !.vscode/extensions.json
 .idea

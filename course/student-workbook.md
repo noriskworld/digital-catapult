@@ -2,7 +2,7 @@
 
 **A hands-on course in Design of Experiments, using a simulated catapult.**
 
-Over five labs you will screen five factors down to the vital few, discover an
+Across seven labs (Labs 0–6) you will screen five factors down to the vital few, discover an
 interaction, prove that the response surface is curved, fit a quadratic model,
 and use it to hit a target distance — twice: once any way that works, and once
 in the way that is *most repeatable*. The difference between those two answers
@@ -12,7 +12,7 @@ is the point of the whole course.
 
 ## What you need
 
-- **The simulator.** Easiest: open `digital-catapult.html` — a single file that
+- **The simulator.** Easiest: open `standalone/digital-catapult.html` — a single file that
   runs in any current browser with nothing to install. (If you have Node
   installed you can instead run `npm run dev` and open the local URL.)
   Alternatively, use the pre-generated data sets in `course/data/` and skip
@@ -22,20 +22,49 @@ is the point of the whole course.
   (see Appendix B) if you have none of those.
 - This workbook, and somewhere to record answers.
 
+### Using the 5-step simulator
+
+The app flows top-down through five collapsible steps — click any pill in the
+sticky top bar, use each step's *Expand / Collapse* and *Clear* buttons (clearing
+data/results without removing the step), *Expand All / Collapse All* to view
+everything at once, or *↺ Clean Slate* to reset back to Step 1. You can also
+switch between **Dark**, **Light**, and **Schneider** (`#009E4D`) themes in the
+header (in-memory only, zero browser storage).
+
+1. **Design** — drag handles `A–E`, run the *Demo Tour*, toggle *0.5× Slow-Mo*,
+   or click *Fire Test Shot* on the full-width **Interactive Catapult Studio**
+   (with 10× tape loupe and live `Ŷ ± 2σ` bell curve), customize **DOE Low (−1)
+   / High (+1)** levels inside fixed physical limits, switch the spreadsheet
+   grid between **Actual (Uncoded)** and **Coded (−1 / +1)** mode, adjust row
+   count (`Runs` + `Set Runs` or `+ Add`), load a built-in design, or
+   import/paste Minitab, JMP, Excel, or CSV data through the **Column-Mapping
+   Import Preview** (any column order, metadata ignored, coded values
+   auto-detected).
+2. **Execute** — set *Replicates*, *Seed*, *Random Effects* (`0–1` slider/number
+   or `2x–5x` presets), optional *Target (m)*, and toggle *Instant* for fast
+   sweeps. Inspect *Raw Shots* or the *Config Summary* tab, or *Export CSV*
+   (includes `A_coded–E_coded` alongside actual settings).
+3. **Analyse** — live Pareto bars, ANOVA / Lenth PSE tables, alias structure,
+   curvature, lack-of-fit diagnostics, and `ln(s)` variation models.
+4. **Optimise** — optimise **one or more targets** (one row per target) for
+   most repeatable (robust) or least repeatable (fragile) settings.
+5. **Confirm** — run isolated confirmation batches (± 95% CI, observed SD/CV,
+   hit/miss) without altering Step 2's DOE data.
+
 ### Reproducibility
 
 Every lab specifies a **seed**. Enter it in the *Seed* box before firing. With
-the same design, the same replicate count, the same seed **and the noise level
-set to `1x — Normal`**, you will get exactly the data in `course/data/` — so
-your numbers will match this workbook, your classmates', and the instructor's
-answer key.
+the same design, the same replicate count, the same seed **and *Random Effects*
+(Noise) set to `1` (`1x - Normal`)**, you will get exactly the data in
+`course/data/` — so your numbers will match this workbook, your classmates',
+and the instructor's answer key.
 
 Leave the seed blank for genuinely fresh random data. Your conclusions should
 survive that; your third decimal place will not.
 
-> **Leave the *Noise* control at `1x — Normal` for Labs 0 to 5.** It changes how
-> badly the machine misbehaves, and every number in those labs assumes the
-> default. Lab 6 is where you turn it up on purpose.
+> **Leave *Random Effects* (Noise) at `1` (`1x - Normal`) for Labs 0 to 5.** It
+> changes how badly the machine misbehaves, and every number in those labs
+> assumes the default. Lab 6 is where you turn it up on purpose.
 
 ---
 
@@ -56,8 +85,10 @@ Two things you measure (the **responses**, or *Y*s):
 - **Distance (m)** — where the ball lands, measured from the pivot along the
   ground ruler.
 - **Variation (m)** — the standard deviation of repeated shots at the same
-  settings. This is *not* printed for you. You must **measure** it, by firing
-  replicates and computing *s* yourself.
+  settings. The *Predicted σ* column is a **model output**, not a measurement —
+  to get a genuine variation response, fire **replicates** and compute *s*
+  yourself (or check the *Observed SD (s)* column in Step 2's *Config Summary*
+  tab).
 
 > The machine has slop in it: band stiffness drifts, the arm rebounds off the
 > stop slightly differently each time, the operator cannot hold the pull-back
@@ -65,16 +96,19 @@ Two things you measure (the **responses**, or *Y*s):
 > will not land in the same place. That is the whole reason this is a
 > statistics course and not an algebra exercise.
 
-### The Noise control
+### The Random Effects (Noise) control
 
-The **Noise** menu multiplies every one of those random effects at once. It is
-*not* a sixth factor — it is how well maintained the machine is today.
+The **Random Effects** slider/number box and preset menu multiply every one of
+those 6 random effects at once. It is *not* a sixth factor — it is how well
+maintained the machine is today. The slider adjusts continuously from **`0`**
+(no random effects) to **`1`** (full normal `1x` machine noise), and the preset
+dropdown also offers high-noise multipliers (`2x`–`5x`) for Lab 6:
 
 | Setting | What it means |
 |---|---|
-| `0x` | Perfectly repeatable. Every shot lands in exactly the same place. |
-| `0.5x` | A well-behaved process. |
-| `1x` | The machine as specified. **Use this for Labs 0–5.** |
+| `0` (`0x`) | Perfectly repeatable. Every shot lands in exactly the same place. |
+| `0.5` (`0.5x`) | A well-behaved process (half normal random effects). |
+| `1` (`1x`) | The machine as specified. **Use this for Labs 0–5.** |
 | `2x`–`3x` | A machine in poor condition. Small effects start to disappear. |
 | `5x` | Barely usable without heavy replication. |
 
@@ -82,11 +116,43 @@ The physics never changes — only the scatter around it. A factor that is real
 at `1x` is still real at `5x`; the question is whether your design can *see* it.
 That question has a name, **power**, and Lab 6 is about it.
 
-### Coded units
+### Physical limits vs. DOE factor levels (and coded units)
 
-Throughout, factors are reported in **coded** units: **−1** is the low setting,
-**+1** the high, **0** the midpoint. Coding makes effects comparable across
-factors measured in different units.
+A common misconception is to set DOE **Low (−1)** and **High (+1)** equal to the
+machine's physical minimum and maximum. **Physical limits tell you what the
+hardware can do — not where you should run your experiment.** You choose your
+DOE window based on *what you want to achieve* and four practical trade-offs:
+
+| Factor | Physical limit (hardware) | Screening window (Labs 1–2) | RSM window (Labs 3–5) |
+|---|---|---|---|
+| **A** Pull-back | 90–200° | 130–190° | 150–190° |
+| **B** Stop angle | 90–120° | 95–110° | 95–112° |
+| **C** Bungee | 1.0–5.0 | 2.0–4.0 | 1.5–4.5 |
+| **D** Arm hole | 1.0–5.0 | 2.0–4.0 | held at 3.0 |
+| **E** Pin elevation | 1.0–5.0 | 1.5–3.0 | held at 2.25 |
+
+1. **Signal-to-noise vs. non-linearity:** Too narrow a window buries real factor
+   effects beneath baseline scatter (`σ ≈ 0.20 m`), destroying statistical power.
+   Too wide a window introduces strong curvature and interactions that break a
+   simple 2-level planar model.
+2. **Feasible, safe operating region (avoiding dud corners):** Combining extreme
+   hardware stops can fail outright — for example, **A = 90° with B = 120°**
+   violates `A > B + 1.5·E`, producing a `0 m` dud launch that corrupts every
+   factorial contrast. Pushing **A = 200°, C = 5.0** also increases mechanical
+   stress and impact-rebound scatter (`σ`).
+3. **Match the window to the objective:** Screening (Labs 1–2) uses a broad,
+   safe interior region across all five factors to separate vital drivers from
+   noise. Response-surface optimisation (Labs 3–5) **re-centres and adjusts**
+   the window around the `10 m` target — narrowing `A` (150–190°) while slightly
+   widening `B` (95–112°) and `C` (1.5–4.5) to trade off range and variation.
+4. **Headroom for sequential moves & axial points:** Staying inside the physical
+   bounds preserves space to shift the window toward an optimum (steepest
+   ascent) or add central-composite star points (`±α`) without hitting hard
+   stops.
+
+Throughout, factors are reported in **coded** units: **−1** is the chosen low
+setting, **+1** the chosen high, **0** the midpoint of *your* DOE window. Coding
+makes effects comparable across factors measured in different units:
 
 ```
 coded  =  (actual − centre) / half-range
@@ -94,7 +160,10 @@ actual =  centre + coded × half-range
 ```
 
 An **effect** is the change in response going from −1 to +1 — twice the
-regression coefficient in coded units.
+regression coefficient in coded units. Step 1's **Actual / Coded (−1 / +1)**
+toggle and **DOE Levels vs. Physical Range** panel let you customize these
+windows inside the fixed physical limits, and clicking any factor pill `A–E`
+fires live **`−1` vs. `+1` comparison shots** on the catapult above.
 
 ---
 
@@ -102,10 +171,11 @@ regression coefficient in coded units.
 
 Before designing anything, find out how much of what you see is real.
 
-**Setup.** Clear the table, add one configuration: A=160, B=105, C=3, D=3,
-E=2.25. Replicates **20**, seed **500**.
+**Setup.** In Step 1 (*Design*), click *Clear* (or *↺ Clean Slate* in the top
+bar), set *Runs* to **1** and click *Set Runs*, then enter A=160, B=105, C=3,
+D=3, E=2.25. Switch to Step 2 (*Execute*): Replicates **20**, seed **500**.
 
-1. Fire. Export the results.
+1. Fire. Export the results (or inspect Step 2's *Config Summary* tab).
 2. Compute the mean and standard deviation *s* of the 20 distances.
 3. Repeat at A=190, B=105, C=4.5, D=3, E=2.25 (seed 501, 20 replicates).
 
@@ -149,6 +219,11 @@ This design uses these low/high settings:
 | D Arm hole | 2.0 | 4.0 |
 | E Pin elevation | 1.5 | 3.0 |
 
+> **Why these levels and not the physical limits?** We stay inside the hardware
+> stops (`90–200°`, `90–120°`, `1–5`) so every corner fires cleanly (no
+> `A ≤ B + 1.5·E` duds), limits mechanical stress and excess curvature, yet still
+> spans enough range to stand out above `σ ≈ 0.20 m` noise.
+
 ### 1.1 Work out the alias structure — before you look at the data
 
 D = AB means the D column is the product of the A and B columns. Multiply both
@@ -178,8 +253,8 @@ means for how much you can trust the results.
 
 ### 1.2 Analyse
 
-4. Fit a **main-effects-only** model to the 24 individual shots.
-5. Record each effect, its *p*-value, and its percent contribution to the total
+1. Fit a **main-effects-only** model to the 24 individual shots.
+2. Record each effect, its *p*-value, and its percent contribution to the total
    sum of squares.
 
 | Effect | Estimate | *p* | % contribution | Rank |
@@ -195,8 +270,9 @@ means for how much you can trust the results.
 **Q1.5** Factor D looks large. Given your alias table, name one other
 explanation for that apparent effect that this design cannot rule out.
 
-**Q1.6** You have 8 runs and 5 factors, so no degrees of freedom are left for
-interactions. Why does replication give you an error estimate anyway?
+**Q1.6** You have 8 runs and 5 factors, leaving 2 residual df for main effects
+and no degrees of freedom for interactions. Why does replication give you a pure
+error estimate anyway?
 
 ---
 
@@ -219,7 +295,7 @@ you bought with them.
 
 ### 2.1 Main effects and interactions
 
-3. Fit a model with **all main effects and all two-factor interactions**, using
+1. Fit a model with **all main effects and all two-factor interactions**, using
    only the 16 factorial runs (the centre points carry no interaction
    information — they are reserved for the curvature test).
 
@@ -283,10 +359,12 @@ Screening leaves three factors worth mapping in detail: **A** (pull-back),
 A Box-Behnken design takes every *pair* of factors to its four corners while
 holding the rest at centre: 12 edge points plus 3 centre runs. It needs three
 levels per factor and never visits a corner of the cube — so it never asks for
-a combination that pushes two factors to their extremes at once.
+a combination that pushes **all three** factors to their extremes at once
+(`(±1, ±1, ±1)` cube corners).
 
 **Setup.** *Load DOE design* → *Response surface — Box-Behnken, 3 factors (15
-runs)*. Replicates **15**, seed **3003**. Fire (225 shots). Export.
+runs)*. Replicates **15**, seed **3003**. Fire (225 shots). Export (or open
+Step 3 *Analyse* and Step 4 *Optimise* to check the fitted models in-app).
 
 The window has been re-centred and re-scaled around the region of interest:
 
@@ -295,6 +373,13 @@ The window has been re-centred and re-scaled around the region of interest:
 | A Pull-back angle | 150° | 170° | 190° |
 | B Stop angle | 95° | 103.5° | 112° |
 | C Bungee position | 1.5 | 3.0 | 4.5 |
+
+> **Why did the window move from Lab 1?** The screening goal was to detect
+> active factors safely across five dials. Here the goal shifts to modelling
+> curvature and hitting **10 m with minimal variation**: we drop D and E (held
+> at centre), raise A's low end (`130° → 150°`) to stay near the target, and
+> widen C (`2–4 → 1.5–4.5`) and B (`95–110° → 95–112°`) so the robustness
+> trade-off is clearly visible — still safely inside the physical stops.
 
 **Q3.1** Why 15 replicates here when 3 sufficed in Labs 1 and 2? (You will need
 both a mean and a standard deviation from each run. Which of the two is the
@@ -305,9 +390,9 @@ practical reason to prefer Box-Behnken on this machine.
 
 ### 3.1 The mean model
 
-3. For each of the 15 runs, compute the **mean** and the **standard deviation**
+1. For each of the 15 runs, compute the **mean** and the **standard deviation**
    of its 15 shots.
-4. Fit a **full quadratic** model to distance: A, B, C, AB, AC, BC, A², B², C².
+2. Fit a **full quadratic** model to distance: A, B, C, AB, AC, BC, A², B², C².
 
 Write out your fitted equation in coded units:
 
@@ -340,7 +425,7 @@ your three observed centre-run means. How close?
 
 **Your target is 10.00 m.**
 
-5. Using your fitted equation, find coded settings that predict exactly 10 m.
+1. Using your fitted equation, find coded settings that predict exactly 10 m.
 
 **Q3.6** How many solutions are there? Try to find at least three genuinely
 different ones and record them.
@@ -392,6 +477,9 @@ this one so much worse, given both came from the same 225 shots?
 4. Then do it the other way round: find the on-target settings with the
    **largest** predicted spread.
 
+*(You can compare both in Step 4 **Optimise** by toggling Strategy between
+Most Repeatable and Least Repeatable.)*
+
 | | A | B | C | Pull-back | Stop | Bungee | Predicted mean | Predicted *s* |
 |---|---|---|---|---|---|---|---|---|
 | Most repeatable | | | | | | | 10.00 | |
@@ -412,6 +500,9 @@ A model is a hypothesis until you test it at a setting it has never seen.
 1. Enter your **most repeatable** settings. Replicates **30**, seed **9001**.
    Fire.
 2. Do the same for your **least repeatable** settings (seed 9002).
+
+*(Tip: you can run both settings side by side in Step 5 **Confirm** without
+touching Step 2's DOE data.)*
 
 | | Predicted mean | Observed mean | Observed *s* | 95% CI on the mean |
 |---|---|---|---|---|
@@ -440,13 +531,16 @@ reasoning.
 
 Everything so far has run on a well-behaved machine. Now break it.
 
+*(Tip: check **Instant** in Step 2 to skip flight animations during repeated
+Lab 6 sweeps.)*
+
 ### 6.1 The same experiment, four machines
 
 **Setup.** *Load DOE design* → *De-alias — 2^(5-1) resolution V (16 runs)*.
 Replicates **2**, seed **6001**.
 
-Run the same design four times, changing only the *Noise* setting. Fit main
-effects plus two-factor interactions each time.
+Run the same design four times, changing only the *Random Effects* (Noise)
+setting. Fit main effects plus two-factor interactions each time.
 
 | Noise | Typical *s* of a shot | Effect estimate for E | *p* for E |
 |---|---|---|---|
@@ -506,7 +600,7 @@ buy ______.*
 
 ### 6.3 A machine with no noise at all
 
-**Setup.** Any design, replicates **5**, noise **0x**.
+**Setup.** Any design, replicates **5**, *Random Effects* (Noise) **0** (`0x`).
 
 **Q6.8** What is the standard deviation of each run? What does that do to the
 pure-error term, and therefore to every *F* test in your ANOVA?
@@ -520,7 +614,7 @@ would you run, and what would Design of Experiments be for?
 ### 6.4 The trap
 
 **Setup.** *Screening — 2^(5-2) resolution III (8 runs)*, replicates **2**,
-noise **3x**, seed 6004. Fit main effects only.
+*Random Effects* (Noise) **3x**, seed 6004. Fit main effects only.
 
 **Q6.11** Is factor E significant here? Compare with the 16-run design at the
 same noise level, which used twice as many shots.
@@ -577,6 +671,15 @@ D is held at 3.0 and E at 2.25 throughout Labs 3–5.
 
 ## Appendix B — Analysis recipes
 
+**In-App Analysis (Steps 3–5).** After running a design in Step 2, open Step 3
+(*Analyse*) to inspect Pareto effect bars, ANOVA / Lenth PSE tables, alias
+structure, curvature, lack of fit, and `ln(s)` variation models — all offline.
+Note one small difference from run-level external fits: Step 3 pools the three
+identical Box-Behnken centre points when computing `ln(s)` (`R² = 0.8476` on 13
+unique points, 6 residual df, vs. `0.8318` on 15 separate runs, 8 residual df,
+in Minitab / Python / `doe/run-study.mjs`). Effect rankings and recommended
+settings agree closely.
+
 **Minitab.** *Stat → DOE → Factorial → Analyze Factorial Design* for Labs 1–2;
 *Stat → DOE → Response Surface → Analyze Response Surface Design* for Lab 3.
 Paste the CSV, then tell Minitab which columns are factors and which is the
@@ -606,7 +709,7 @@ it.
 ## Appendix C — Provided data sets
 
 If you cannot run the simulator, these contain exactly what the seeds above
-produce:
+produce (and you can also load them back into Step 1 via *📂 Import CSV*):
 
 | File | Design | Shots |
 |---|---|---|
@@ -614,10 +717,12 @@ produce:
 | `course/data/phase2-resolutionV-2^(5-1).csv` | 2<sup>5−1</sup> res V + 4 CP, 3 reps | 60 |
 | `course/data/phase3-box-behnken.csv` | Box-Behnken 3-factor, 15 reps | 225 |
 | `course/data/full-factorial-2^5.csv` | Full 2<sup>5</sup>, 3 reps | 96 |
+| `course/data/full-factorial-2^5-plus-4cp.csv` | Full 2<sup>5</sup> + 4 CP, 3 reps | 108 |
 
-All four were generated at the default noise level (`1x`). Lab 6 has no
-pre-generated data — the point of it is to change the noise yourself and watch
-the conclusions move.
+All five were generated at the default noise level (`1x`). Matching unreplicated
+(`n = 1`) files live in `course/data-n1/` (paired with
+`course/instructor-guide-n1.md`). Lab 6 has no pre-generated data — the point of
+it is to change the noise yourself and watch the conclusions move.
 
 Each row is one shot. `*_coded` columns are the coded levels; the named columns
 are the actual machine settings.

@@ -41,15 +41,26 @@ export function fullFactorial2(k) {
 export function fractionalFactorial2(k, generators) {
   const basis = k - generators.length;
   const base = fullFactorial2(basis);
-  const letters = 'ABCDEFGH';
+  const letters = 'ABCDEFGH'.slice(0, k);
 
   return base.map(row => {
     const full = [...row];
     for (const gen of generators) {
-      const [target, source] = gen.replace(/\s/g, '').split('=');
+      const [target, rawSource] = gen.replace(/\s/g, '').split('=');
       const targetIndex = letters.indexOf(target);
-      let value = 1;
-      for (const letter of source) value *= full[letters.indexOf(letter)];
+      if (targetIndex < 0) {
+        throw new Error(`Generator "${gen}" names an invalid target factor "${target}"`);
+      }
+      const sign = rawSource.startsWith('-') ? -1 : 1;
+      const source = rawSource.replace(/^[+-]/, '');
+      let value = sign;
+      for (const letter of source) {
+        const idx = letters.indexOf(letter);
+        if (idx < 0) {
+          throw new Error(`Generator "${gen}" names an invalid source factor "${letter}"`);
+        }
+        value *= full[idx];
+      }
       full[targetIndex] = value;
     }
     return full;
@@ -70,9 +81,10 @@ export function fractionalFactorial2(k, generators) {
 export function aliasStructure(k, generators) {
   const letters = 'ABCDEFGH'.slice(0, k).split('');
 
-  // Each generator D=AB becomes the defining word ABD (multiply both sides by D).
+  // Each generator D=AB (or E=-ABCD) becomes the defining word ABD (or ABCDE).
   const generatorWords = generators.map(g => {
-    const [target, source] = g.replace(/\s/g, '').split('=');
+    const [target, rawSource] = g.replace(/\s/g, '').split('=');
+    const source = rawSource.replace(/^[+-]/, '');
     return [...new Set((source + target).split(''))].sort().join('');
   });
 
@@ -194,7 +206,7 @@ export function plackettBurman(k, runs = [8, 12, 16, 20, 24].find(n => n > k)) {
  * @returns {Array<{effect: string, worst: number, correlations: Record<string, number>}>}
  */
 export function aliasCorrelations(design, k = design[0].length) {
-  const letters = 'ABCDEFGHIJK'.slice(0, k).split('');
+  const letters = 'ABCDEFGHIJKLMNOPQRSTUVW'.slice(0, k).split('');
   const n = design.length;
   const dot = (u, v) => u.reduce((s, x, i) => s + x * v[i], 0) / n;
 

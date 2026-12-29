@@ -21,7 +21,7 @@ npm run power                                 # design x noise power tables (Lab
 npm run build:standalone                      # -> standalone/digital-catapult.html
 ```
 
-There is no linter and no `vite.config.*` — Vite runs zero-config with `index.html` as the entry point and `/main.js` as the only module script.
+There is no linter. [vite.config.js](vite.config.js) handles the two build targets (standard HTTP bundle vs. `--mode standalone` IIFE bundle), with `index.html` as the entry point and `/main.js` as the only module script.
 
 ## Architecture
 
@@ -29,14 +29,16 @@ Vanilla ES modules, no framework. The simulator core:
 
 - [constants.js](constants.js) — geometry, masses, noise magnitudes, factor bounds, and the shared coordinate convention. **Every physical constant belongs here**; the solver and the renderer both import from it.
 - [physics.js](physics.js) — pure, no DOM: `machineState`/`solveLaunch`/`calculateLaunch`, `simulateShot`, `predictSigma`, `trajectoryAt`, `apexHeight`, `makeRng`, `randomNormal`.
-- [animation.js](animation.js) — `CatapultRenderer`. Owns *all* metre→pixel conversion (`toPx`/`toPy`) and the auto-fit scale.
-- [main.js](main.js) — DOM wiring, batching and replication, the frame loop, the design loader, CSV/TSV export.
+- [animation.js](animation.js) — `CatapultRenderer`. Owns *all* metre→pixel conversion (`toPx`/`toPy`), the auto-fit scale, target marker, dynamic landing flag sizing, and theme-aware palette reading from CSS custom properties (`getPalette()`).
+- [studio.js](studio.js) — `CatapultStudio`, Step 1's dedicated full-width 2.5D interactive & animated HTML5 Canvas mechanical studio (direct-drag handles `A–E`, live `Ŷ ± 2σ` arc & bell curve, 5-stage launch animation with `0.5× Slow-Mo`, motion-blur swing, tangential `v₀ @ θ` vector, strobe trail, apex marker & bounces, 4-stage physics-chain HUD, 10× tape loupe, `−1 vs +1` comparison shots, 5-shot `Y` burst, Demo Tour, theme-aware palette).
+- [main.js](main.js) — 5-step auto-collapsing workflow controller (`Design → Execute → Analyse → Optimise → Confirm`), Step 1 `CatapultStudio` wiring, editable DOE vs. physical coding windows, spreadsheet grid with *Actual / Coded (−1 / +1)* toggle & arrow/Enter navigation, run-count selector, interactive Column Mapper (`openImportMapper`), Step 2 `0–1` *Random Effects* slider/input synced with presets, in-memory *Dark / Light / Schneider* (`#009E4D`) theme switcher, per-step *Expand / Collapse* & *Clear*, top-bar *Expand All / Collapse All* & *Clean Slate*, batching/replication, animation cancellation, live Step 3 summary, multi-target Optimise & isolated Confirm tables, CSV/TSV export (including `A_coded–E_coded`).
 
 And the DOE layer, which the course material depends on:
 
-- [doe/designs.js](doe/designs.js) — design generators (full/fractional factorial, alias structure, Box-Behnken, centre points, randomisation, coded↔actual).
-- [doe/analysis.js](doe/analysis.js) — OLS, ANOVA with exact *F* *p*-values, lack of fit, curvature test, target optimiser.
+- [doe/designs.js](doe/designs.js) — design generators (full/fractional factorial with signed generator support, alias structure, Plackett-Burman, Box-Behnken, centre points, randomisation, coded↔actual).
+- [doe/analysis.js](doe/analysis.js) — OLS, ANOVA with exact *F* *p*-values, Lenth PSE / saturated fits, lack of fit, curvature test, target optimiser (reusing `makeRng` from `physics.js`).
 - [doe/catapult-doe.js](doe/catapult-doe.js) — the catapult's factor windows and design execution. Browser-safe (no `node:` imports), which is what lets [main.js](main.js) share it.
+- [doe/browser-analysis.js](doe/browser-analysis.js) — browser-safe orchestrator powering Step 1 coding windows (`CODING_WINDOWS`), Minitab/JMP/Excel/CSV inspection & column mapping (`inspectTabularText`, `buildConfigsFromTable`, `parseConfigCsv`), Config Summary (`summarizeByConfig`), Step 3 Analyse (`analyzeCollectedShots` with non-contiguous active-factor remapping, aliasing, curvature, Lenth fallback), Step 4 multi-target Optimise (`optimizeFromAnalysis`, `optimizeMultipleTargets`), and Step 5 isolated multi-target Confirm (`runConfirmationBatch`).
 - [doe/run-study.mjs](doe/run-study.mjs) — CLI only; the one file that imports `node:fs`.
 - [doe/power-study.mjs](doe/power-study.mjs) — CLI; repeats each design across noise levels and reports detection rates. Each design is fitted with the richest model it supports: fitting main-effects-only to this system dumps the large interactions into the residual and measures misspecification rather than power.
 
@@ -64,7 +66,7 @@ The arm swing itself is still a shared visual approximation (max pull-back → m
 
 `redrawArena()` in [main.js](main.js) paints either the last finished batch (`arenaBatch`) or the idle preview, and every path that touches the canvas goes through it. This exists because binding `resize` straight to the preview wiped a completed batch off screen whenever the window was resized.
 
-`animateShots()` also arms a **watchdog** `setTimeout`. `requestAnimationFrame` is throttled to a standstill in background tabs and fires only ~2 frames in headless Chrome; without the watchdog the arena is left mid-flight and the Run button stays disabled forever. `finish()` is idempotent — the frame loop and the watchdog race, and either may win.
+`animateShots()` also arms a **watchdog** `setTimeout` and exposes a cancellation handle (`cancelActiveAnimation`). `requestAnimationFrame` is throttled to a standstill in background tabs and fires only ~2 frames in headless Chrome; without the watchdog the arena is left mid-flight and the Run button stays disabled forever. `finish()` and `cancel()` are idempotent — clearing, loading, editing, or re-running cancels any active flight cleanly, and *Instant* mode skips the frame loop entirely.
 
 ### The standalone build must stay file://-safe
 
@@ -92,13 +94,13 @@ The ground ruler steps over **integer tick indices**, never an accumulating floa
 
 ### Full-shape result contract
 
-`calculateLaunch()` has three dud paths (pull-back doesn't clear the stop, no usable band energy, not travelling downrange). All route through `nullLaunch()`, which spreads caller-supplied fields over a complete zeroed result, so callers never see `undefined`. Check `.valid` and read `.reason` rather than testing `distance > 0`. A test asserts every dud path carries the full field set.
+`calculateLaunch()` has four dud paths (pull-back doesn't clear the stop, no usable band energy, not travelling downrange, and projectile did not clear the pivot when `landingX <= 0`). All route through `nullLaunch()`, which spreads caller-supplied fields over a complete zeroed result, so callers never see `undefined`. Check `.valid` and read `.reason` rather than testing `distance > 0`. A test asserts every dud path carries the full field set.
 
 ### Noise is emergent, not assumed
 
 `simulateShot()` perturbs the *physical state* (band stiffness, stop angle, cup radius, pull-back, mass) and re-solves, then adds measurement error. The spread in distance therefore depends on the settings rather than following a formula. The key term is `NOISE.stopAngleVelocityCoupling`: release scatter grows with impact severity, so a flat fast shot is less repeatable than a lofted slow one that lands in the same place. **That coupling is the entire basis of the course's robust-optimisation lab** — remove it and the variation response collapses to a constant multiple of the mean.
 
-`predictSigma()` is a delta-method (first-order error propagation) estimate of that spread, deterministic and agreeing with Monte Carlo to within 0.3%. A test pins that agreement.
+`predictSigma()` is a delta-method (first-order error propagation) estimate of that spread, deterministic and agreeing with Monte Carlo to within 0.3% at `1×` noise (within ~0.6% up to `5×`; pinned within 5% in [test/physics.test.mjs](test/physics.test.mjs)).
 
 **The noise scale** (`simulateShot(factors, rng, noiseScale)`, `predictSigma(factors, noiseScale)`, `runDesign({noiseScale})`) multiplies every magnitude in `NOISE` — except `stopAngleVelocityCoupling`, deliberately, because that sets the *shape* of the variance structure rather than its size. Scaling it too would flatten the lofted-versus-flat difference and destroy the robustness lab. Tests assert both the linearity and the surviving ordering.
 
@@ -117,12 +119,14 @@ At `noiseScale: 0` the process is exactly deterministic, which makes pure error 
 
 A DOE / Six Sigma training tool: 5 input factors (X's) → responses (Y's). See [README.md](README.md) for the factor table, physics derivation, and suggested exercises; the in-app guide in [index.html](index.html) mirrors it and must be updated alongside.
 
-**The UI's "Predicted σ" column is `predictSigma`, a model output, not a measurement.** A genuine variation response comes from firing replicates and taking the standard deviation of the observed distances — which is why results accumulate across batches until *Clear Results*, and why export is one row per shot.
+**The UI's "Predicted σ" column is `predictSigma`, a model output, not a measurement.** A genuine variation response comes from firing replicates and taking the standard deviation of the observed distances — which is why results accumulate across batches until Step 2's *Clear* button (or top-bar *↺ Clean Slate*), and why export is one row per shot.
 
 Two factor windows are in play and they are *different*: `FACTORS` (screening, Labs 1–2) and `RSM_FACTORS` (response surface, Labs 3–5), both in [doe/catapult-doe.js](doe/catapult-doe.js). `settingsFor()` holds any factor outside the active subset at its `FACTORS` centre. Mixing the two windows up silently produces wrong coded values.
 
-The course material in [course/](course/) quotes specific numbers from specific seeds. If you change the physics, the noise constants, the factor windows, or the shot-draw order, **regenerate it**: `node doe/run-study.mjs --write`, then update the answer key in [course/instructor-guide.md](course/instructor-guide.md).
+The course material in [course/](course/) includes the student workbook, replicated and unreplicated (`n = 1`) instructor guides, CSV data sets (`course/data/` and `course/data-n1/`), HTML lecture slide decks (`lecture-slides.html`, `lecture-slides-n1.html`), and a Quarto + Observable JS template (`course/quarto/doe-results-demo.qmd`). It quotes specific numbers from specific seeds. If you change the physics, the noise constants, the factor windows, or the shot-draw order, **regenerate it**: `node doe/run-study.mjs --write` (and `--reps=1 --out=course/data-n1 --write`), then update the answer keys.
 
-Factor bounds live only in `FACTOR_BOUNDS`; input attributes, the paste importer and `readConfigs()` all read from it. The table headers and guide text in [index.html](index.html) are the one place that still restates them by hand.
+[test/build.test.mjs](test/build.test.mjs) guards both the offline/zero-network/zero-storage claims for `standalone/digital-catapult.html` and byte-for-byte reproducibility of all 10 committed CSVs. Factor bounds live only in `FACTOR_BOUNDS`; input attributes, the paste importer and `readConfigs()` all read from it. The table headers and guide text in [index.html](index.html) are the one place that still restates them by hand.
+
+[.github/workflows/ci.yml](.github/workflows/ci.yml) runs `npm ci`, `npm test`, `npm run build`, `npm run build:standalone`, and verifies `git diff --exit-code standalone/digital-catapult.html` — so always rebuild and commit `standalone/digital-catapult.html` after editing app source files.
 
 Verifying UI changes: headless Chrome works well here. Serve the app, then drive it with an injected script that clicks `#launch-btn` and reports DOM state — but remember rAF barely runs, so exercise the watchdog path rather than expecting a smooth animation.

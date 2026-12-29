@@ -6,6 +6,8 @@
  * about catapults; it takes a design matrix and a response vector.
  */
 
+import { makeRng } from '../physics.js';
+
 /* --------------------------------------------------------- linear algebra */
 
 /**
@@ -176,7 +178,6 @@ function unit(k, i) {
   return p;
 }
 
-/** Evaluates one term at a coded point. */
 /**
  * Builds a term list from explicit labels like ['A', 'B', 'AB'].
  *
@@ -191,16 +192,29 @@ function unit(k, i) {
 function termsFromLabels(k, labels) {
   const letters = 'ABCDEFGH'.slice(0, k);
   return labels.map(label => {
+    const trimmed = String(label).trim();
     const powers = new Array(k).fill(0);
-    for (const ch of label) {
+    const tokenRe = /([A-Z])(?:\^(\d+))?/g;
+    let matched = '';
+    for (const match of trimmed.matchAll(tokenRe)) {
+      const [, ch, exp] = match;
       const i = letters.indexOf(ch);
       if (i < 0) throw new Error(`Term "${label}" names a factor "${ch}" outside A-${letters.at(-1)}`);
-      powers[i] += 1;
+      const power = exp ? Number(exp) : 1;
+      if (!Number.isInteger(power) || power < 1) {
+        throw new Error(`Term "${label}" has an invalid exponent "${exp}"`);
+      }
+      powers[i] += power;
+      matched += match[0];
     }
-    return { label, powers };
+    if (!trimmed || matched !== trimmed) {
+      throw new Error(`Term "${label}" is not a valid factor expression`);
+    }
+    return { label: trimmed, powers };
   });
 }
 
+/** Evaluates one term at a coded point. */
 function termValue(term, point) {
   let value = 1;
   for (let i = 0; i < point.length; i++) value *= point[i] ** term.powers[i];
@@ -259,13 +273,18 @@ export function fit(design, response, order = 'interaction') {
   const residualDf = n - p;
   const meanSquareError = residualSS / residualDf;
 
+  const safeF = (numerator, denominator) => {
+    if (denominator === 0) return numerator > 0 ? Infinity : 0;
+    return numerator / denominator;
+  };
+
   const entries = terms.map((term, index) => {
     const j = index + 1; // column 0 is the intercept
     const coefficient = coefficients[j];
     const variance = meanSquareError * inverse[j][j];
     const standardError = Math.sqrt(Math.max(0, variance));
     const sumSquares = (coefficient * coefficient) / inverse[j][j];
-    const fStatistic = sumSquares / meanSquareError;
+    const fStatistic = safeF(sumSquares, meanSquareError);
     return {
       label: term.label,
       // For a two-level design in coded units the effect is twice the slope:
@@ -280,6 +299,7 @@ export function fit(design, response, order = 'interaction') {
     };
   });
 
+  const modelF = safeF(modelSS / (p - 1), meanSquareError);
   return {
     order,
     terms: entries,
@@ -297,8 +317,8 @@ export function fit(design, response, order = 'interaction') {
     meanSquareError,
     rSquared: totalSS > 0 ? modelSS / totalSS : 0,
     adjustedRSquared: totalSS > 0 ? 1 - (residualSS / residualDf) / (totalSS / (n - 1)) : 0,
-    modelF: (modelSS / (p - 1)) / meanSquareError,
-    modelPValue: fPValue((modelSS / (p - 1)) / meanSquareError, p - 1, residualDf),
+    modelF,
+    modelPValue: fPValue(modelF, p - 1, residualDf),
     /** Predicts the response at a coded point. */
     predict(point) {
       return coefficients[0] + terms.reduce(
@@ -322,7 +342,7 @@ export function fit(design, response, order = 'interaction') {
 export function lackOfFit(design, response, fitResult) {
   const groups = new Map();
   design.forEach((row, i) => {
-    const key = row.join(',');
+    const key = row.map(v => (Math.abs(v) < 1e-9 ? 0 : Number(v.toFixed(6)))).join(',');
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(response[i]);
   });
@@ -337,11 +357,13 @@ export function lackOfFit(design, response, fitResult) {
   }
   if (pureErrorDf === 0) return null;
 
-  const lackOfFitSS = fitResult.residualSS - pureErrorSS;
+  const lackOfFitSS = Math.max(0, fitResult.residualSS - pureErrorSS);
   const lackOfFitDf = fitResult.residualDf - pureErrorDf;
   if (lackOfFitDf <= 0) return null;
 
-  const fStatistic = (lackOfFitSS / lackOfFitDf) / (pureErrorSS / pureErrorDf);
+  const lofMS = lackOfFitSS / lackOfFitDf;
+  const pureMS = pureErrorSS / pureErrorDf;
+  const fStatistic = pureMS === 0 ? (lofMS > 0 ? Infinity : 0) : lofMS / pureMS;
   return {
     pureErrorSS,
     pureErrorDf,
@@ -364,7 +386,7 @@ export function lackOfFit(design, response, fitResult) {
  *            fStatistic: number, pValue: number}|null}
  */
 export function curvatureTest(design, response) {
-  const isCentre = row => row.every(v => v === 0);
+  const isCentre = row => row.every(v => Math.abs(v) < 1e-9);
   const centre = response.filter((_, i) => isCentre(design[i]));
   const factorial = response.filter((_, i) => !isCentre(design[i]));
   if (centre.length < 2 || factorial.length < 2) return null;
@@ -381,7 +403,7 @@ export function curvatureTest(design, response) {
   const nF = factorial.length;
   const nC = centre.length;
   const curvatureSS = ((nF * nC) / (nF + nC)) * (factorialMean - centreMean) ** 2;
-  const fStatistic = curvatureSS / meanSquare;
+  const fStatistic = meanSquare === 0 ? (curvatureSS > 0 ? Infinity : 0) : curvatureSS / meanSquare;
 
   return {
     factorialMean,
@@ -529,24 +551,6 @@ export function fitSaturated(design, response, order = 'interaction', alpha = 0.
 /* ------------------------------------------------------------ optimisation */
 
 /**
- * Small seeded PRNG so an optimisation is reproducible by default. A
- * recommendation that changes every time you re-run the analysis is not a
- * recommendation anyone can check.
- *
- * @param {number} seed
- * @returns {() => number}
- */
-function seededRng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6D2B79F5) >>> 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/**
  * Finds coded factor settings that hit a target response, breaking ties towards
  * the most repeatable settings.
  *
@@ -575,7 +579,7 @@ export function optimiseToTarget({
   spreadWeight = 1,
   lower = new Array(k).fill(-1),
   upper = new Array(k).fill(1),
-  rng = seededRng(0x5EED)
+  rng = makeRng(0x5EED)
 }) {
   const clampPoint = p => p.map((v, i) => Math.min(upper[i], Math.max(lower[i], v)));
 

@@ -150,9 +150,20 @@ export function solveLaunch(state) {
   // Time to fall from the release height back to the ground:
   //   releaseY + vy t - 1/2 g t^2 = 0
   const flightTime = (vy + Math.sqrt(vy ** 2 + 2 * GRAVITY * releaseY)) / GRAVITY;
+  const landingX = releaseX + vx * flightTime;
+
+  if (landingX <= 0) {
+    return nullLaunch({
+      effectiveStopAngle: stopDeg,
+      launchAngleDeg: launchAngle / DEG,
+      releaseX,
+      releaseY,
+      reason: 'projectile did not clear the pivot'
+    });
+  }
 
   return {
-    distance: Math.max(0, releaseX + vx * flightTime),
+    distance: landingX,
     releaseVelocity,
     launchAngleDeg: launchAngle / DEG,
     flightTime,
@@ -286,9 +297,9 @@ function perturbState(nominal, rng, releaseVelocity, noise) {
   return {
     pullBackAngle: nominal.pullBackAngle + noise.pullBackAngleDeg * z(),
     stopAngleDeg: nominal.stopAngleDeg + stopSigma * z(),
-    springRate: nominal.springRate * (1 + noise.springRateRelative * z()),
+    springRate: Math.max(1, nominal.springRate * (1 + noise.springRateRelative * z())),
     cupRadius: Math.max(0.05, nominal.cupRadius + noise.cupRadiusM * z()),
-    mass: nominal.mass * (1 + noise.massRelative * z())
+    mass: Math.max(0.001, nominal.mass * (1 + noise.massRelative * z()))
   };
 }
 

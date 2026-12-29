@@ -65,7 +65,7 @@ $$x(t) = x_{\text{cup}} + v_x t, \qquad y(t) = y_{\text{cup}} + (v_0 \sin\alpha)
 ### 4. Random Effects
 The machine is never set up twice in exactly the same state. Every shot perturbs the *physical* quantities — band stiffness ($2\%$), stop-angle rebound, cup radius ($4\text{ mm}$), operator pull-back error ($0.6^\circ$), ball mass ($1.5\%$) — and re-solves the mechanics, before adding tape-measure error ($4\text{ cm}$). Scatter in distance is therefore *emergent*: it depends on the settings rather than following an assumed formula.
 
-All of these magnitudes are multiplied by the **noise scale**, so the whole experiment's signal-to-noise ratio can be dialled from $0\times$ to $5\times$ without touching the physics.
+All of these magnitudes are multiplied by the **noise scale** via Step 2's **Random Effects** control — continuously adjustable on a `0` to `1` scale (`0` = deterministic, `1` = full normal `1x` noise), plus `2x–5x` presets for Lab 6 power studies — so the whole experiment's signal-to-noise ratio can be dialled without touching the physics.
 
 Crucially, the release-angle scatter is multiplied by $(1 + 0.055\,v_0)$: the arm rebounds off the stop less repeatably the harder it arrives. A flat, fast shot and a lofted, slow one can travel the same distance while scattering by different amounts — which is what makes minimising variation a genuinely separate problem from hitting a target.
 
@@ -79,20 +79,23 @@ A lumped drag term is applied to the horizontal component, $v_x = v_0\cos\alpha 
 - **Live Ballistic Visualizer:** HTML5 Canvas rendering of the frame, swinging arm, stretching band, a graduated ground ruler, and projectile arcs sampled directly from the solved kinematics — the animation is the physics, not a decorative approximation.
 - **Auto-Scaling Arena:** The view fits itself to the longest shot and the highest arc in a batch, so results stay on screen from a 1 m dribble to a 30 m throw.
 - **Replicates and seeding:** Fire 1–30 shots per configuration in a single batch. Results accumulate across batches until cleared. Set a seed to make a whole data set reproducible; leave it blank for fresh randomness.
-- **Tunable noise:** A single control scales every random effect from `0x` (perfectly repeatable) to `5x` (barely usable). The physics is unchanged — only the scatter around it — so a design that comfortably detected a factor at `1x` will start missing it at `3x`. This turns statistical power into something a class can watch happen.
+- **Adjustable Random Effects (0–1 Scale & Presets):** Dial all 6 random effects continuously on a `0` to `1` slider/number scale (`0` = deterministic, `1` = full normal `1x` machine noise), or jump to high-noise presets (`2x`–`5x`) for Lab 6 power studies. The physics is unchanged — only the scatter around it — turning statistical power into something a class can watch happen.
 - **Built-in DOE designs:** Load a full factorial, a fractional factorial (resolution III or V), a 12-run Plackett-Burman screen, centre points, or a Box-Behnken response surface directly into the run table.
-- **Simultaneous Multi-Run Animation:** Run every configuration at once with unique tracer colors and stacked, numbered landing flags.
-- **Excel / Google Sheets Copy-Paste:** Copy any 5-column trial table directly from a spreadsheet and paste into the configuration panel.
-- **DOE Response Tracking:** Input factor settings and output responses side-by-side, one row per shot.
-- **Export Capabilities:** Download the raw shot data as `.csv` or copy tab-separated values ready for Minitab, JMP, or Excel.
-- **Interactive In-App Guide:** Built-in collapsible guide detailing factors, bounds, and DOE procedures.
+- **Simultaneous Multi-Run Animation & Instant Mode:** Run every configuration at once with unique tracer colors, collision-aware stacked landing flags, and an optional target distance line on the ruler. Toggle *Instant* to skip flight animation during large sweeps (e.g., Lab 6).
+- **5-Step Auto-Collapsing Workflow:** Navigate top-down through `1. Design → 2. Execute → 3. Analyse → 4. Optimise → 5. Confirm` via a sticky step bar. Each step has explicit *Expand / Collapse* and *Clear* buttons (clearing data/results without removing the step), *Expand All / Collapse All* in the top bar let you view every step in full detail at once (pausing *Auto-collapse*), collapsed headers display live summary readouts (e.g. `Quadratic · R² 0.9937`), and *↺ Clean Slate* resets everything back to Step 1.
+- **Interactive Catapult Studio, Spreadsheet Grid, Coded (−1 / +1) Mode & Column Mapper:** Step 1 features a dedicated full-width **interactive & animated 2.5D Catapult Studio** (`studio.js`) with draggable handles (`A–E`), live `Ŷ ± 2σ` trajectory and Gaussian bell curve, a watchable **5-stage launch animation** (load/stretch, motion-blur power swing, stop impact recoil & tangential `v₀ @ θ` vector, strobe flight trail & apex marker, damped bounces) with a **4-stage physics-chain HUD**, **`0.5× Slow-Mo` toggle**, **10× magnified tape-measure reading loupe**, **`−1 vs +1` comparison launches** for each factor `A–E`, **5-shot `Y` scatter burst**, automated **Demo Tour**, and **+ Add to Design**; followed on its own full-width row by an **editable DOE Low (−1) / High (+1) vs. Physical Range** table with dual-range bars and per-row sweep buttons. Below it sit a **spreadsheet-style grid** (arrow/Enter navigation) with an **Actual (Uncoded) / Coded (−1 / +1)** toggle, `Runs` + `Set Runs` (`1–64`), `+ Add`, and an interactive **Column-Mapping Import Preview** for Minitab, JMP, Excel, and CSV data (any column order, metadata columns ignored, Coded/Actual auto-detection, replicate collapsing).
+- **DOE Response Tracking & Config Summary:** Raw shot-level responses side-by-side with a toggleable *Config Summary* view (`n`, observed mean, observed SD, CV%, predicted σ, and error vs. target).
+- **In-App Analysis, Multi-Target Optimise & Isolated Confirm:** Step 3 renders Pareto effect bars, ANOVA / Lenth PSE tables, alias structure, curvature and lack-of-fit diagnostics, and `ln(s)` variation models. Step 4 optimises **multiple target distances (one row per target)** for most or least repeatable settings. Step 5 runs **isolated multi-target confirmation batches** (mean ± 95% CI, observed SD/CV, hit/miss status) without altering Step 2's DOE data — all 100% offline.
+- **Export Capabilities:** Download raw shot data (including `A_coded`–`E_coded` alongside actual settings) or confirmation summaries as `.csv`, or copy tab-separated rows ready for Minitab, JMP, or Excel.
+- **Interactive In-App Guide:** Built-in collapsible guide (collapsed by default) detailing factors, bounds, and the 5-step DOE workflow.
+- **Color Themes (Zero Storage):** Switch live between **Dark**, **Light**, and **Schneider** (`#009E4D` Spanish Green) themes — including the arena canvas and Pareto chart legend — kept in memory only (no cookies or `localStorage`).
 
 ---
 
 ## 💻 Getting Started & Local Development
 
 ### Prerequisites
-- Node.js (v18 or higher recommended)
+- Node.js (v20.19+ or v22.12+, required by Vite 8)
 - npm or pnpm
 
 ### Installation
@@ -123,7 +126,7 @@ npm run preview     # serve the built dist/
 npm run build:standalone     # -> standalone/digital-catapult.html
 ```
 
-This produces the **entire application as one self-contained 35 kB HTML file** —
+This produces the **entire application as one self-contained ~220 kB HTML file** —
 no server, no install, no internet connection, no external references of any
 kind. Double-click it, host it, email it, or drop it on a network share. A
 current copy is committed to the repository, so most people can just download
@@ -137,8 +140,10 @@ will ask for.
 
 The repository ships a complete DOE teaching package built on the simulator:
 
-- **[course/student-workbook.md](course/student-workbook.md)** — five labs taking students from a 5-factor screening design to robust settings that hit a target distance.
+- **[course/student-workbook.md](course/student-workbook.md)** — seven labs (Labs 0–6) taking students from baseline noise and 5-factor screening through response-surface optimisation, robust settings, confirmation, and statistical power.
 - **[course/instructor-guide.md](course/instructor-guide.md)** — full answer key, ground truth on the noise model, timings, common errors and a marking rubric.
+- **[course/instructor-guide-n1.md](course/instructor-guide-n1.md)** & **[course/data-n1/](course/data-n1/)** — companion unreplicated (`n = 1`) revision demonstrating saturated designs, Lenth's PSE, and the cost of dropping replication.
+- **[course/lecture-slides.html](course/lecture-slides.html)** & **[course/lecture-slides-n1.html](course/lecture-slides-n1.html)** — slide decks for the replicated and unreplicated courses, plus a Quarto + Observable JS template in **[course/quarto/doe-results-demo.qmd](course/quarto/doe-results-demo.qmd)**.
 - **Lab 6 on power** — students raise the noise until a real factor stops being detectable, then buy it back with replication. `npm run power` produces the supporting tables.
 - **[course/data/](course/data/)** — pre-generated data sets for every design.
 
@@ -146,6 +151,7 @@ The repository ships a complete DOE teaching package built on the simulator:
 node doe/run-study.mjs             # run the whole study and print the answer key
 node doe/run-study.mjs --target=14 # optimise to a different target distance
 node doe/run-study.mjs --noise=3   # the same study on a badly behaved machine
+node doe/run-study.mjs --reps=1    # run the unreplicated (n = 1) revision
 node doe/run-study.mjs --write     # also regenerate course/data/
 npm run power                      # how often does each design detect each factor?
 ```
@@ -153,9 +159,9 @@ npm run power                      # how often does each design detect each fact
 The study runs three designs in sequence — a 2^(5-2) resolution III screen, a 2^(5-1) resolution V de-aliasing design with centre points, and a Box-Behnken response surface — then fits a quadratic model, solves it for a target distance, and confirms the answer against the simulator. Designs can also be loaded straight into the app from the *Load DOE design* menu, and the *Seed* field makes any data set reproducible.
 
 ### Tests
-The physics solver is pure and covered by `node:test` — no test framework to install.
+The physics solver, DOE engine, browser analysis orchestrator, CSV/column-mapper parser, CSV reproducibility, and standalone offline security claims are covered by `node:test` — no test framework to install.
 ```bash
-npm test                                   # whole suite
+npm test                                   # whole suite (81 tests)
 node --test test/physics.test.mjs          # one file
 node --test --test-name-pattern="pivot"    # one test
 ```
@@ -166,14 +172,22 @@ node --test --test-name-pattern="pivot"    # one test
 
 | File | Responsibility |
 |---|---|
+| `index.html` | Single-page markup for the 5-step workflow, collapsible User Guide, Catapult Studio, and tables. |
+| `style.css` | Theme tokens (`Dark`, `Light`, `Schneider #009E4D`) and responsive layout styling. |
 | `constants.js` | Single source of truth for geometry, masses, factor bounds and the shared coordinate convention. |
-| `physics.js` | Pure solver: `calculateLaunch`, `trajectoryAt`, `apexHeight`, `randomNormal`. No DOM. |
-| `animation.js` | `CatapultRenderer` — all metre→pixel conversion, drawing and auto-scaling. |
-| `main.js` | DOM wiring, run batching and replication, the frame loop, the DOE design loader, CSV/TSV export. |
-| `doe/` | Design generators, OLS/ANOVA/optimisation, and the study runner behind the course material. |
-| `course/` | Student workbook, instructor answer key, and pre-generated data sets. |
+| `physics.js` | Pure solver (no DOM): `machineState`, `solveLaunch`, `calculateLaunch`, `simulateShot`, `predictSigma`, `trajectoryAt`, `apexHeight`, `makeRng`, `randomNormal`. |
+| `animation.js` | `CatapultRenderer` — Step 2 arena metre→pixel conversion, drawing, target marker and auto-scaling. |
+| `studio.js` | `CatapultStudio` — Step 1 dedicated full-width 2.5D interactive & animated catapult studio (direct-drag handles `A–E`, live `Ŷ ± 2σ` bell curve, 5-stage launch animation with `0.5× Slow-Mo`, strobe trail, release velocity vector & 10× tape loupe, `−1 vs +1` comparison shots, 5-shot `Y` burst, Demo Tour). |
+| `main.js` | 5-step auto-collapsing workflow controller, `CatapultStudio` wiring, editable DOE vs. physical levels, spreadsheet Step 1 grid with Actual/Coded toggle, Column Mapper, `0–1` Random Effects slider + presets, per-step Clear & Clean Slate, run batching, animation cancellation, multi-target Optimise & Confirm tables, CSV/TSV export (including `A_coded–E_coded`). |
+| `doe/` | Design generators, OLS/ANOVA/optimisation, browser-safe analysis & import orchestrator (`browser-analysis.js`, including `CODING_WINDOWS`, `inspectTabularText`, `buildConfigsFromTable`, `parseConfigCsv`), and the CLI study/power runners. |
+| `test/` | `node:test` suites for physics, DOE analysis, CSV/Minitab mapping & reproducibility, and standalone security claims. |
+| `vite.config.js` | Dual Vite build configuration (standard HTTP build in `dist/` and classic IIFE build for `--mode standalone`). |
+| `scripts/build-standalone.mjs` | Inlines the standalone Vite output into one self-contained `file://`-safe HTML file. |
+| `standalone/digital-catapult.html` | Committed ~220 kB offline single-file distribution. |
+| `.github/workflows/ci.yml` | GitHub Actions CI verifying `npm ci`, `npm test`, `npm run build`, `npm run build:standalone`, and standalone bundle freshness. |
+| `course/` | Student workbook, instructor answer keys (replicated & `n = 1`), slide decks, Quarto template, and pre-generated CSV data sets. |
 
-Because `physics.js` and `animation.js` both import their geometry from `constants.js`, the drawn machine cannot drift out of step with the solved one.
+Because `physics.js`, `animation.js`, and `studio.js` all import their geometry from `constants.js`, the drawn machines cannot drift out of step with the solved physics.
 
 ---
 
@@ -184,5 +198,5 @@ Because `physics.js` and `animation.js` both import their geometry from `constan
    - Determine which factors are statistically significant for distance vs. variation.
 2. **Target Matching:**
    - Find factor settings that consistently achieve exactly $10.0\text{ m}$ while minimising variation. Use 5+ replicates so the observed standard deviation is a meaningful response.
-3. **Response Surface Design (Central Composite Design):**
-   - Explore non-linear curvature in Pull-Back Angle and Bungee Position to identify the global maximum throw.
+3. **Response Surface Design (Box-Behnken / Central Composite):**
+   - Explore non-linear curvature in **Stop Angle and Pull-Back Angle** to hit a $10.0\text{ m}$ target with minimal variation (or locate peak range).

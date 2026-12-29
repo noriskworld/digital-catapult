@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
   fullFactorial2, fractionalFactorial2, aliasStructure, boxBehnken,
@@ -7,9 +8,16 @@ import {
   plackettBurman, aliasCorrelations
 } from '../doe/designs.js';
 import {
-  fit, lackOfFit, curvatureTest, optimiseToTarget, fPValue, modelTerms
+  fit, fitSaturated, lenthPSE, lackOfFit, curvatureTest, optimiseToTarget, fPValue, modelTerms
 } from '../doe/analysis.js';
-import { FACTORS, RSM_FACTORS, runDesign, shotLevel, settingsFor } from '../doe/catapult-doe.js';
+import {
+  FACTORS, RSM_FACTORS, runDesign, shotLevel, settingsFor, confirm, toCsv
+} from '../doe/catapult-doe.js';
+import {
+  summarizeByConfig, analyzeCollectedShots, optimizeFromAnalysis,
+  optimizeMultipleTargets, runConfirmationBatch, parseConfigCsv,
+  CODING_WINDOWS, inspectTabularText, buildConfigsFromTable
+} from '../doe/browser-analysis.js';
 import { makeRng } from '../physics.js';
 
 const column = (m, i) => m.map(r => r[i]);
@@ -395,3 +403,480 @@ test('the course study reaches its documented conclusions', () => {
   assert.ok(quadratic.terms.find(t => t.label === 'B^2').pValue < 0.01,
     'the stop-angle quadratic term should be significant');
 });
+
+/* ------------------------------------------- signed generators & new APIs */
+
+test('signed generators build alternate fractions and clean defining relations', () => {
+  const d = fractionalFactorial2(5, ['E=-ABCD']);
+  assert.equal(d.length, 16);
+  for (const row of d) {
+    const [A, B, C, D, E] = row;
+    assert.equal(E, -A * B * C * D);
+  }
+  const aliases = aliasStructure(5, ['E=-ABCD']);
+  assert.deepEqual(aliases.words, ['ABCDE']);
+  assert.equal(aliases.resolution, 5);
+  assert.throws(() => fractionalFactorial2(5, ['Z=AB']), /invalid target/);
+  assert.throws(() => fractionalFactorial2(5, ['E=ABZ']), /invalid source/);
+});
+
+test('fit supports reduced models and exponent notation like A^2', () => {
+  const design = boxBehnken(3);
+  const y = design.map(p => 5 + 2 * p[0] - 0.8 * p[1] * p[1] + 0.5 * p[0] * p[1]);
+  const f = fit(design, y, ['A', 'AB', 'B^2']);
+  assert.ok(Math.abs(f.terms.find(t => t.label === 'A').coefficient - 2) < 1e-9);
+  assert.ok(Math.abs(f.terms.find(t => t.label === 'AB').coefficient - 0.5) < 1e-9);
+  assert.ok(Math.abs(f.terms.find(t => t.label === 'B^2').coefficient + 0.8) < 1e-9);
+  assert.throws(() => fit(design, y, ['A^x']), /not a valid factor expression/);
+  assert.throws(() => fit(design, y, ['D']), /outside A-C/);
+});
+
+test('lenthPSE and fitSaturated handle saturated designs cleanly', () => {
+  assert.equal(lenthPSE([1, 2]), null);
+  const l = lenthPSE([0.1, -0.2, 0.15, -0.05, 5.0, -4.5, 0.1, -0.1]);
+  assert.ok(l.pse > 0 && l.me > l.pse && l.sme > l.me);
+
+  const design = fractionalFactorial2(5, ['E=ABCD']);
+  const noise = [0.08, -0.05, 0.04, -0.07, 0.06, -0.09, 0.03, -0.04, -0.06, 0.07, -0.05, 0.08, -0.03, 0.06, -0.08, 0.05];
+  const y = design.map((p, i) => 10 + 4 * p[0] + noise[i]);
+  const s = fitSaturated(design, y, 'interaction');
+  assert.equal(s.saturated, true);
+  assert.ok(s.lenth.pse > 0.01);
+  assert.equal(s.terms.find(t => t.label === 'A').clear, true);
+  assert.equal(s.terms.find(t => t.label === 'B').active, false);
+});
+
+test('confirm and toCsv produce reproducible summaries and CSV rows', () => {
+  const settings = { pullBackAngle: 170, stopAngle: 105, bungeePosition: 3, armHole: 3, pinElevation: 2.25 };
+  const c1 = confirm(settings, 200, 12345, 1);
+  const c2 = confirm(settings, 200, 12345, 1);
+  assert.deepEqual(c1, c2);
+  assert.ok(c1.mean > 5 && c1.spread > 0 && c1.halfWidth95 > 0);
+
+  const result = runDesign(fractionalFactorial2(5, ['D=AB', 'E=AC']), { replicates: 2, seed: 42 });
+  const csv = toCsv(result.runs, FACTORS);
+  const lines = csv.split('\n');
+  assert.equal(lines.length, 1 + 8 * 2);
+  assert.match(lines[0], /^StdOrder,A_pullBackAngle,.*,Shot,Distance_m$/);
+});
+
+/* ------------------------------------------- browser-analysis orchestrator */
+
+test('summarizeByConfig groups replicates and computes SD, CV, and target error', () => {
+  const run = runDesign(boxBehnken(3), { factors: RSM_FACTORS, replicates: 5, seed: 3003 });
+  const summary = summarizeByConfig(run.shots, 10);
+  assert.equal(summary.length, 13); // 12 edges + 3 identical centre points merged
+  const centre = summary.find(r => r.n === 15);
+  assert.ok(centre, 'expected 3 centre runs x 5 reps = 15 shots merged');
+  assert.ok(centre.sd > 0 && centre.cv > 0);
+  assert.ok(Math.abs(centre.targetError - (centre.mean - 10)) < 1e-12);
+});
+
+test('analyzeCollectedShots handles Res III aliases, Res V saturated + curvature, and RSM optimisation', () => {
+  // Res III screening with alias metadata.
+  const p1 = runDesign(fractionalFactorial2(5, ['D=AB', 'E=AC']), { replicates: 3, seed: 1001 });
+  const p1Analysis = analyzeCollectedShots(p1.shots, {
+    designMeta: { type: 'fractional', k: 5, generators: ['D=AB', 'E=AC'] }
+  });
+  assert.equal(p1Analysis.ok, true);
+  assert.equal(p1Analysis.order, 'main');
+  assert.equal(p1Analysis.aliasInfo.resolution, 3);
+  assert.ok(p1Analysis.terms.find(t => t.label === 'D').aliases.includes('AB'));
+
+  // Plackett-Burman partial aliasing metadata.
+  const pb = runDesign(plackettBurman(5, 12), { replicates: 2, seed: 1201 });
+  const pbAnalysis = analyzeCollectedShots(pb.shots, {
+    designMeta: { type: 'pb', k: 5, runs: 12 }
+  });
+  assert.equal(pbAnalysis.ok, true);
+  assert.equal(pbAnalysis.aliasInfo.type, 'pb');
+  assert.ok(Math.abs(pbAnalysis.aliasInfo.worstCorrelation - 1 / 3) < 1e-9);
+
+  // Unreplicated Res V + 4 CP falls back to saturated Lenth PSE and still computes curvature.
+  const p2n1 = runDesign(withCentrePoints(fractionalFactorial2(5, ['E=ABCD']), 4), { replicates: 1, seed: 2002 });
+  const p2Analysis = analyzeCollectedShots(p2n1.shots, {
+    order: 'interaction',
+    designMeta: { type: 'fractional', k: 5, generators: ['E=ABCD'] }
+  });
+  assert.equal(p2Analysis.ok, true);
+  assert.equal(p2Analysis.saturated, true);
+  assert.ok(p2Analysis.lenth && p2Analysis.curvature);
+  assert.ok(p2Analysis.curvature.pValue < 0.05);
+
+  // Box-Behnken RSM fits quadratic mean, ln(s) variation, and optimises to 10 m.
+  const p3 = runDesign(boxBehnken(3), { factors: RSM_FACTORS, replicates: 15, seed: 3003 });
+  const meanA = analyzeCollectedShots(p3.shots, { response: 'mean' });
+  const varA = analyzeCollectedShots(p3.shots, { response: 'variation' });
+  assert.equal(meanA.ok, true);
+  assert.equal(meanA.order, 'quadratic');
+  assert.ok(meanA.lackOfFit);
+  assert.equal(varA.ok, true);
+  assert.equal(varA.order, 'interaction');
+
+  const opt = optimizeFromAnalysis(meanA, varA, 10);
+  assert.equal(opt.ok, true);
+  assert.equal(opt.hasSpreadModel, true);
+  assert.equal(opt.reachable, true);
+  assert.ok(opt.robust.predictedSpread < opt.fragile.predictedSpread);
+});
+
+test('analyzeCollectedShots preserves original factor letters for non-contiguous subsets and guards degenerate input', () => {
+  const bdShots = [];
+  for (const stop of [95, 110]) {
+    for (const arm of [2, 4]) {
+      for (let r = 0; r < 2; r++) {
+        bdShots.push({
+          config: { id: 'x', pullBackAngle: 170, stopAngle: stop, bungeePosition: 3, armHole: arm, pinElevation: 2 },
+          distance: 5 + (stop - 95) * 0.2 + (arm - 2) * 0.8 + (r ? 0.05 : -0.05),
+          sigma: 0.1
+        });
+      }
+    }
+  }
+  const res = analyzeCollectedShots(bdShots);
+  assert.equal(res.ok, true);
+  assert.deepEqual(res.terms.map(t => t.label).sort(), ['B', 'BD', 'D']);
+
+  const constant = bdShots.map(s => ({ ...s, config: { ...bdShots[0].config } }));
+  assert.equal(analyzeCollectedShots(constant).ok, false);
+  assert.equal(analyzeCollectedShots(bdShots, { response: 'variation' }).ok, true);
+  const zeroNoise = bdShots.map(s => ({ ...s, distance: 5 }));
+  assert.equal(analyzeCollectedShots(zeroNoise, { response: 'variation' }).ok, false);
+});
+
+test('optimizeMultipleTargets handles multiple targets, strategies, unreachable target, and mean-only fallback', () => {
+  const p3 = runDesign(boxBehnken(3), { factors: RSM_FACTORS, replicates: 15, seed: 3003 });
+  const meanA = analyzeCollectedShots(p3.shots, { response: 'mean' });
+  const varA = analyzeCollectedShots(p3.shots, { response: 'variation' });
+
+  const targets = [8, 10, 12, 14, 30];
+  const robust = optimizeMultipleTargets(meanA, varA, targets, { strategy: 'robust' });
+  const fragile = optimizeMultipleTargets(meanA, varA, targets, { strategy: 'fragile' });
+  assert.equal(robust.length, 5);
+  assert.equal(fragile.length, 5);
+
+  for (let i = 0; i < 4; i++) {
+    assert.equal(robust[i].ok, true);
+    assert.equal(robust[i].reachable, true);
+    assert.equal(robust[i].target, targets[i]);
+    assert.ok(robust[i].selected.predictedSpread <= fragile[i].selected.predictedSpread);
+    assert.ok(robust[i].spreadReductionPct >= 0);
+  }
+  assert.equal(robust[4].ok, true);
+  assert.equal(robust[4].reachable, false);
+
+  const meanOnly = optimizeMultipleTargets(meanA, null, [10], { strategy: 'robust' });
+  assert.equal(meanOnly[0].ok, true);
+  assert.equal(meanOnly[0].hasSpreadModel, false);
+  assert.equal(meanOnly[0].selected.predictedSpread, null);
+  assert.equal(meanOnly[0].spreadReductionPct, null);
+});
+
+test('runConfirmationBatch is seeded, respects noiseScale, and handles replicates=1 and duds', () => {
+  const p3 = runDesign(boxBehnken(3), { factors: RSM_FACTORS, replicates: 15, seed: 3003 });
+  const meanA = analyzeCollectedShots(p3.shots, { response: 'mean' });
+  const varA = analyzeCollectedShots(p3.shots, { response: 'variation' });
+  const opt = optimizeMultipleTargets(meanA, varA, [10, 12], { strategy: 'robust' });
+
+  const candidates = opt.map(r => ({
+    target: r.target,
+    settings: r.selected.settings,
+    predictedMean: r.selected.predictedMean,
+    predictedSpread: r.selected.predictedSpread
+  }));
+
+  const run1 = runConfirmationBatch(candidates, { replicates: 30, seed: 9001, noiseScale: 1 });
+  const run2 = runConfirmationBatch(candidates, { replicates: 30, seed: 9001, noiseScale: 1 });
+  assert.deepEqual(run1, run2);
+  assert.equal(run1.length, 2);
+  for (const r of run1) {
+    assert.equal(r.valid, true);
+    assert.equal(r.n, 30);
+    assert.ok(r.observedSd > 0 && r.halfWidth95 > 0 && r.cv > 0);
+    assert.ok(Math.abs(r.targetBias) < 0.5);
+  }
+
+  const louder = runConfirmationBatch([candidates[0]], { replicates: 40, seed: 9002, noiseScale: 3 });
+  assert.ok(louder[0].trueSigma > run1[0].trueSigma * 2.9);
+
+  const single = runConfirmationBatch([candidates[0]], { replicates: 1, seed: 9003, noiseScale: 1 });
+  assert.equal(single[0].observedSd, null);
+  assert.equal(single[0].halfWidth95, null);
+  assert.equal(single[0].cv, null);
+  assert.equal(single[0].targetInCi, null);
+
+  const dud = runConfirmationBatch([{
+    target: 5,
+    settings: { pullBackAngle: 95, stopAngle: 115, bungeePosition: 2, armHole: 2, pinElevation: 3 }
+  }], { replicates: 5, seed: 9004 });
+  assert.equal(dud[0].valid, false);
+  assert.equal(dud[0].observedMean, 0);
+});
+
+test('parseConfigCsv handles positional CSV/TSV, clamping, and skipped non-numeric rows', () => {
+  const csv = [
+    '180, 100, 3, 3, 2',
+    'not-a-row, bad, 1, 2, 3',
+    '"250", "85", 6, 0.5, 9'
+  ].join('\n');
+  const parsed = parseConfigCsv(csv);
+  assert.equal(parsed.detectedFormat, 'positional');
+  assert.equal(parsed.rows.length, 2);
+  assert.equal(parsed.skipped, 1);
+  assert.equal(parsed.clamped, 1);
+  assert.deepEqual(parsed.rows[0], {
+    pullBackAngle: 180, stopAngle: 100, bungeePosition: 3, armHole: 3, pinElevation: 2
+  });
+  assert.deepEqual(parsed.rows[1], {
+    pullBackAngle: 200, stopAngle: 90, bungeePosition: 5, armHole: 1, pinElevation: 5
+  });
+
+  const tsv = '175\t102\t3\t\t\n160\t105';
+  const parsedTsv = parseConfigCsv(tsv);
+  assert.equal(parsedTsv.detectedFormat, 'positional');
+  assert.equal(parsedTsv.rows.length, 2);
+  assert.deepEqual(parsedTsv.rows[0], {
+    pullBackAngle: 175, stopAngle: 102, bungeePosition: 3, armHole: 3, pinElevation: 2
+  });
+  assert.deepEqual(parsedTsv.rows[1], {
+    pullBackAngle: 160, stopAngle: 105, bungeePosition: 3, armHole: 3, pinElevation: 2
+  });
+});
+
+test('parseConfigCsv collapses replicates from named exports and committed course CSVs', () => {
+  const exportCsv = [
+    'Batch,Config_ID,Replicate,Noise_Scale,Pull_Angle_deg,Stop_Angle_deg,Bungee_Pos,Arm_Hole,Pin_Elevation,Distance_m',
+    '1,1,1,1,170,104,3,3,2,10.1',
+    '1,1,2,1,170,104,3,3,2,10.3',
+    '1,2,1,1,185,108,4,2,1.5,12.2',
+    '1,2,2,1,185,108,4,2,1.5,12.0'
+  ].join('\n');
+  const exp = parseConfigCsv(exportCsv);
+  assert.equal(exp.detectedFormat, 'named');
+  assert.equal(exp.rows.length, 2);
+  assert.equal(exp.collapsed, 2);
+  assert.equal(exp.skipped, 0);
+
+  const p1 = parseConfigCsv(readFileSync('course/data/phase1-screening-2^(5-2).csv', 'utf8'));
+  assert.equal(p1.detectedFormat, 'named');
+  assert.equal(p1.rows.length, 8);
+  assert.equal(p1.collapsed, 16);
+  assert.equal(p1.skipped, 0);
+
+  const p3 = parseConfigCsv(readFileSync('course/data/phase3-box-behnken.csv', 'utf8'));
+  assert.equal(p3.detectedFormat, 'named');
+  assert.equal(p3.rows.length, 15);
+  assert.equal(p3.collapsed, 210);
+  assert.equal(p3.skipped, 0);
+  for (const row of p3.rows) {
+    assert.equal(row.armHole, 3);
+    assert.equal(row.pinElevation, 2.25);
+  }
+  // Distinct centre runs (StdOrder 13-15) must all be preserved.
+  for (const row of p3.rows.slice(12)) {
+    assert.equal(row.pullBackAngle, 170);
+    assert.equal(row.stopAngle, 103.5);
+    assert.equal(row.bungeePosition, 3);
+  }
+});
+
+test('inspectTabularText and buildConfigsFromTable decode out-of-order Minitab coded worksheets', () => {
+  const minitab = [
+    'StdOrder\tRunOrder\tCenterPt\tBlocks\tC\tA\tE\tB\tD',
+    '1\t4\t1\t1\t-1\t-1\t1\t-1\t1',
+    '2\t1\t1\t1\t1\t1\t-1\t1\t-1',
+    '3\t2\t0\t1\t0\t0\t0\t0\t0'
+  ].join('\n');
+
+  const inspected = inspectTabularText(minitab);
+  assert.equal(inspected.hasHeader, true);
+  assert.equal(inspected.suggestedScale, 'coded');
+  assert.deepEqual(inspected.mapping, [
+    'orderCol', 'ignore', 'ignore', 'ignore',
+    'bungeePosition', 'pullBackAngle', 'pinElevation', 'stopAngle', 'armHole'
+  ]);
+
+  const built = buildConfigsFromTable(inspected, {
+    mapping: inspected.mapping,
+    hasHeader: true,
+    scale: 'coded',
+    codingFactors: CODING_WINDOWS.screening.factors
+  });
+  assert.equal(built.skipped, 0);
+  assert.equal(built.clamped, 0);
+  assert.deepEqual(built.rows, [
+    { pullBackAngle: 130, stopAngle: 95, bungeePosition: 2, armHole: 4, pinElevation: 3 },
+    { pullBackAngle: 190, stopAngle: 110, bungeePosition: 4, armHole: 2, pinElevation: 1.5 },
+    { pullBackAngle: 160, stopAngle: 102.5, bungeePosition: 3, armHole: 3, pinElevation: 2.25 }
+  ]);
+});
+
+test('buildConfigsFromTable handles CCD coded axial points, clamping, and manual remapping', () => {
+  const axialText = 'A\tB\tC\n-1.414\t1.414\t0\n2.5\t0\t-2.5';
+  const inspected = inspectTabularText(axialText);
+  assert.equal(inspected.suggestedScale, 'coded');
+
+  const customFactors = [
+    { key: 'pullBackAngle', low: 150, high: 190 },
+    { key: 'stopAngle', low: 95, high: 112 },
+    { key: 'bungeePosition', low: 1.5, high: 4.5 },
+    { key: 'armHole', low: 2, high: 4 },
+    { key: 'pinElevation', low: 1.5, high: 3.0 }
+  ];
+  const built = buildConfigsFromTable(inspected, {
+    mapping: inspected.mapping,
+    hasHeader: true,
+    scale: 'coded',
+    codingFactors: customFactors
+  });
+  assert.equal(built.rows.length, 2);
+  assert.equal(built.clamped, 1); // A=2.5 -> 220 clamped to 200; C=-2.5 -> -0.75 clamped to 1
+  assert.ok(Math.abs(built.rows[0].pullBackAngle - (170 - 1.414 * 20)) < 1e-3);
+  assert.equal(built.rows[0].armHole, 3);
+  assert.equal(built.rows[0].pinElevation, 2.25);
+  assert.equal(built.rows[1].pullBackAngle, 200);
+  assert.equal(built.rows[1].bungeePosition, 1);
+
+  // Manual column remapping: swap B and A explicitly on a 3-column coded table.
+  const remapText = 'ColX\tColY\tColZ\n1\t-1\t1';
+  const ri = inspectTabularText(remapText);
+  const remapped = buildConfigsFromTable(ri, {
+    mapping: ['stopAngle', 'pullBackAngle', 'bungeePosition'],
+    hasHeader: true,
+    scale: 'coded',
+    codingFactors: CODING_WINDOWS.rsm.factors
+  });
+  assert.deepEqual(remapped.rows[0], {
+    pullBackAngle: 150, stopAngle: 112, bungeePosition: 4.5, armHole: 3, pinElevation: 2.25
+  });
+  assert.deepEqual(remapped.unmappedKeys, ['armHole', 'pinElevation']);
+});
+
+test('inspectTabularText prefers actual columns on committed Box-Behnken course CSV', () => {
+  const inspected = inspectTabularText(readFileSync('course/data/phase3-box-behnken.csv', 'utf8'));
+  assert.equal(inspected.hasHeader, true);
+  assert.equal(inspected.suggestedScale, 'actual');
+  assert.equal(inspected.hasReplicates, true);
+  assert.equal(inspected.isCourseCsv, true);
+
+  const built = buildConfigsFromTable(inspected, {
+    mapping: inspected.mapping,
+    hasHeader: true,
+    scale: inspected.suggestedScale,
+    collapseReplicates: true
+  });
+  assert.equal(built.rows.length, 15);
+  assert.equal(built.collapsed, 210);
+  assert.equal(built.rows[12].pullBackAngle, 170);
+  assert.equal(built.rows[14].pullBackAngle, 170);
+  assert.equal(built.rows[0].armHole, 3);
+  assert.equal(built.rows[0].pinElevation, 2.25);
+});
+
+test('curvatureTest and analyzeCollectedShots tolerate floating-point centre points', () => {
+  const customFactors = [
+    { letter: 'A', key: 'pullBackAngle', label: 'A', low: 150, high: 170, centre: 160, halfRange: 10 },
+    { letter: 'B', key: 'stopAngle', label: 'B', low: 95, high: 110, centre: 102.5, halfRange: 7.5 },
+    { letter: 'C', key: 'bungeePosition', label: 'C', low: 1.1, high: 1.3, centre: 1.2, halfRange: 0.1 },
+    { letter: 'D', key: 'armHole', label: 'D', low: 2, high: 4, centre: 3, halfRange: 1 },
+    { letter: 'E', key: 'pinElevation', label: 'E', low: 2, high: 2, centre: 2, halfRange: 0 }
+  ];
+  const baseCoded = [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0], [0, 0], [0, 0]];
+  const fpOffset = (1.1 + 1.3) / 2 - 1.2; // IEEE-754 ~2.22e-16
+  assert.ok(fpOffset !== 0 && Math.abs(fpOffset) < 1e-12);
+  const design = baseCoded.map(([a, c]) => [a, c === 0 ? fpOffset : c]);
+  const y = [1, 3, 2, 4, 8.0, 8.1, 7.9];
+  const curv = curvatureTest(design, y);
+  assert.ok(curv !== null, 'curvatureTest should detect floating-point centre rows');
+  assert.ok(curv.pValue < 0.05);
+
+  const shots = [];
+  for (const [a, c] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0], [0, 0]]) {
+    for (let rep = 0; rep < 2; rep++) {
+      shots.push({
+        config: {
+          id: 'r',
+          pullBackAngle: a === -1 ? 150 : a === 1 ? 170 : 160,
+          stopAngle: 102.5,
+          bungeePosition: c === -1 ? 1.1 : c === 1 ? 1.3 : (1.1 + 1.3) / 2,
+          armHole: 3,
+          pinElevation: 2
+        },
+        distance: (a === 0 && c === 0 ? 8 : 5 + a + c) + (rep ? 0.04 : -0.04),
+        sigma: 0.05
+      });
+    }
+  }
+  const res = analyzeCollectedShots(shots, { codingFactors: customFactors, order: 'main' });
+  assert.equal(res.ok, true);
+  assert.ok(res.curvature, 'analyzeCollectedShots should return curvature test');
+  assert.ok(res.curvature.pValue < 0.05);
+});
+
+test('fit, lackOfFit, and curvatureTest return 0 (p=1) instead of NaN on 0/0 F-ratios', () => {
+  const design = [[-1], [1], [-1], [1], [0], [0]];
+  const allZero = [0, 0, 0, 0, 0, 0];
+  const fitted = fit(design, allZero, 'main');
+  assert.equal(fitted.modelF, 0);
+  assert.equal(fitted.modelPValue, 1);
+  assert.equal(fitted.terms[0].fStatistic, 0);
+  assert.equal(fitted.terms[0].pValue, 1);
+  const lof = lackOfFit(design, allZero, fitted);
+  assert.equal(lof.fStatistic, 0);
+  assert.equal(lof.pValue, 1);
+  const curv = curvatureTest(design, allZero);
+  assert.equal(curv.fStatistic, 0);
+  assert.equal(curv.pValue, 1);
+
+  const exactLinear = [-1, 1, -1, 1, 0, 0];
+  const exactFit = fit(design, exactLinear, 'main');
+  assert.equal(exactFit.modelF, Infinity);
+  assert.equal(exactFit.modelPValue, 0);
+  assert.equal(exactFit.terms[0].fStatistic, Infinity);
+  assert.equal(exactFit.terms[0].pValue, 0);
+});
+
+test('analyzeCollectedShots keeps per-run SDs for Box-Behnken variation matching run-study.mjs', () => {
+  const csv = readFileSync('course/data/phase3-box-behnken.csv', 'utf8').trim().split('\n');
+  const hdr = csv[0].split(',');
+  const shots = csv.slice(1).map(line => {
+    const row = Object.fromEntries(hdr.map((h, i) => [h, Number(line.split(',')[i])]));
+    return {
+      batch: 1,
+      rep: row.Shot,
+      distance: row.Distance_m,
+      config: {
+        id: row.StdOrder,
+        pullBackAngle: row.A_pullBackAngle,
+        stopAngle: row.B_stopAngle,
+        bungeePosition: row.C_bungeePosition,
+        armHole: row.D_armHole,
+        pinElevation: row.E_pinElevation
+      }
+    };
+  });
+  const varA = analyzeCollectedShots(shots, { response: 'variation', order: 'auto' });
+  assert.equal(varA.ok, true);
+  assert.equal(varA.n, 15);
+  assert.equal(varA.residualDf, 8);
+  assert.ok(Math.abs(varA.rSquared - 0.8318) < 0.001, `expected R² ≈ 0.8318, got ${varA.rSquared}`);
+  const bTerm = varA.terms.find(t => t.label === 'B');
+  assert.ok(bTerm && bTerm.pValue < 0.05, `expected B significant (p ≈ 0.031), got ${bTerm?.pValue}`);
+});
+
+test('inspectTabularText ignores Warmup/Mapping headers and detects coded C/D/E subsets', () => {
+  const decoy = inspectTabularText('Warmup,Mapping,Bungee,ArmHole,PinElevation\n1,2,3,4,5\n2,3,4,5,6');
+  assert.equal(decoy.mapping[0], 'ignore');
+  assert.equal(decoy.mapping[1], 'ignore');
+  assert.equal(decoy.mapping[2], 'bungeePosition');
+  assert.equal(decoy.mapping[3], 'armHole');
+  assert.equal(decoy.mapping[4], 'pinElevation');
+  assert.equal(decoy.suggestedScale, 'actual');
+
+  const codedSubset = inspectTabularText('Bungee,ArmHole,PinElevation\n-1,-1,1\n1,1,-1');
+  assert.equal(codedSubset.suggestedScale, 'coded');
+});
+
+
+
+

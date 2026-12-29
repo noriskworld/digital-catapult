@@ -1,9 +1,9 @@
 # Digital Catapult — DOE Instructor Guide
 
-Answer key, teaching notes and ground truth for the five-lab Design of
+Answer key, teaching notes and ground truth for the seven-lab (Labs 0–6) Design of
 Experiments course built on the Digital Catapult simulator.
 
-**Companion document:** `course/student-workbook.md`
+**Companion documents:** `course/student-workbook.md`, `course/instructor-guide-n1.md` (unreplicated `n = 1` revision with `course/data-n1/`), `course/lecture-slides.html`, and `course/lecture-slides-n1.html`.
 
 ---
 
@@ -17,8 +17,8 @@ Experiments course built on the Digital Catapult simulator.
 | 3 | Response surface, target setting | Box-Behnken (3 factors), 15 reps | 225 | 90 min |
 | 4 | Robust settings, variation response | (same data) | 0 | 60 min |
 | 5 | Confirmation and reporting | 2 settings × 30 | 60 | 30 min |
-| 6 | Noise, power and replication | Re-runs at varied noise | ~900 | 60 min |
-| | | | **~1300** | **~6.75 h** |
+| 6 | Noise, power and replication | Re-runs at varied noise | ~1,740 | 60 min |
+| | | | **~2,150** | **~6.75 h** |
 
 Runs comfortably as a one-day workshop or four 90-minute sessions. Labs 3 and 4
 share one data set — collect it once. Lab 6 is self-contained and can be taught
@@ -44,11 +44,31 @@ Students can therefore either generate their own data or use
 `course/data/*.csv`; both routes give the numbers in this key.
 
 **Distributing the simulator.** Students do not need Node. Hand out
-`standalone/digital-catapult.html` — one 35 kB file that runs from a
+`standalone/digital-catapult.html` — one ~220 kB file that runs from a
 double-click, a network share or any static host, offline, with no install
 rights. See [DEPLOYMENT.md](../DEPLOYMENT.md) for SharePoint and Confluence
 specifics and for the answers a security review will want. Build a fresh copy
 with `npm run build:standalone`.
+
+**Using the 5-step browser workflow.** The simulator organizes labs top-down as
+`1. Design → 2. Execute → 3. Analyse → 4. Optimise → 5. Confirm` (with
+*Expand / Collapse*, *Expand All*, per-step *Clear*, *↺ Clean Slate*, and
+in-memory **Dark / Light / Schneider `#009E4D`** themes). Step 1 includes a
+dedicated full-width **Interactive Catapult Studio** (draggable handles `A–E`,
+`0.5× Slow-Mo`, 5-stage launch animation with strobe trail & `v₀ @ θ` vector,
+`−1 vs +1` comparison shots, *Demo Tour*, 10× tape loupe, and 5-shot `Y`
+burst), a separate full-width editable **DOE Low (−1) / High (+1) vs. Physical
+Range** table, a spreadsheet-style grid with **Actual / Coded (−1 / +1)**
+toggle, *Runs* + *Set Runs*, and a **Column-Mapping Import Preview** for Minitab,
+JMP, Excel, and CSV data (handling out-of-order columns, metadata, coded units,
+and replicate collapsing). Step 2 provides the continuous `0–1` **Random
+Effects** slider (plus `2x–5x` presets for Lab 6), *Instant* mode, and CSV
+exports including `A_coded–E_coded`. Steps 3–5 run analysis, multi-target
+optimisation, and isolated confirmation completely offline — Step 3 preserves
+per-run Box-Behnken centre SDs when fitting `ln(s)`, matching `doe/run-study.mjs`
+and external tools (`R² = 0.8318` on 15 runs, 8 residual df, `ln(s)` effect
+`C = 0.723`, `B` significant at `p = 0.031`, optimal robust setting
+`C = -1.000`).
 
 **Regenerating everything:**
 
@@ -58,7 +78,7 @@ node doe/run-study.mjs --write       # prints the full study, rewrites course/da
 node doe/run-study.mjs --target=14   # any other target distance
 node doe/run-study.mjs --noise=3     # the same study on a badly behaved machine
 npm run power                        # power tables for Lab 6
-npm test                             # 55 tests across physics and the DOE toolkit
+npm test                             # 81 tests across physics, DOE, CSV/mapper, and build checks
 ```
 
 **A caution worth passing on.** If a student edits the configuration table by
@@ -91,20 +111,21 @@ distance — one lofted and slow, one flat and fast — and the fast one scatter
 noticeably more. Nothing in the students' data reveals this directly; they must
 infer it from the fitted variation model. Hold it back until the Lab 4 debrief.
 
-**The noise scale.** The *Noise* control multiplies every magnitude in that
+**The noise scale.** The *Random Effects* (Noise) control multiplies every magnitude in that
 table by the chosen factor before each shot. It does **not** scale
 `stopAngleVelocityCoupling`, which sets the *shape* of the variance structure
 rather than its size — so the lofted-versus-flat robustness lesson holds at
 every noise level. Verified: σ scales exactly linearly, and the delta method
-tracks Monte Carlo to within 0.3% at 0.25x through 5x.
+tracks Monte Carlo to within 0.3% at `1x` noise (within ~0.6% up to `5x`; pinned
+within 5% in `test/physics.test.mjs`).
 
 The physics itself never changes. A factor that is real at `1x` is equally real
 at `5x`; only the scatter around it grows. Every conclusion in Labs 0–5 assumes
 `1x`, and the answer key below is invalid at any other setting.
 
 `physics.js` exposes `predictSigma(factors, noiseScale)`, a delta-method estimate
-of the true σ at any settings, agreeing with Monte Carlo to within 0.3%. Use it
-to check student answers instantly.
+of the true σ at any settings, agreeing with Monte Carlo to within 0.3% at `1x`
+noise. Use it to check student answers instantly.
 
 ---
 
@@ -137,6 +158,15 @@ thin ice. This foreshadows Lab 4 and justifies the log transform there.
 they estimate each mean only to ±0.13 m but map the whole space. Experiments buy
 **contrast**, not precision. This is the single most important idea in the
 course; spend time here.
+
+> **Teaching note — physical limits ≠ DOE levels.** Before launching Lab 1,
+> open Step 1's *Catapult Studio* and demonstrate two extremes: (1) set
+> `A = 90°, B = 120°` to show the `0 m` dud corner caused by blindly running at
+> physical stops; (2) shrink `A` to `159–161°` (`ΔY ≈ 0.26 m`, ~`1.4σ`) and fire
+> `−1 vs +1` comparison shots to show how an overly timid window hides a real
+> effect inside `σ ≈ 0.19 m` noise. Emphasize that Screening (`130–190°`) and
+> RSM (`150–190°`) are deliberate engineering choices driven by objective,
+> curvature, feasibility, and sequential headroom.
 
 ### Lab 1 — Screening (seed 1001)
 
@@ -436,7 +466,7 @@ students who connect this to the reproducibility of published findings.
 
 **Q6.6** The key question in the lab. In the full factorial, every three-, four-
 and five-factor interaction is unmodelled and lands in the residual; at 3x noise
-the residual SD runs about 1.55× the measured within-run SD, against about 1.28×
+the residual SD runs about 1.77× the measured within-run SD, against about 1.28×
 for the half-fraction, which absorbs those higher-order terms into its
 two-factor estimates instead. The larger *n* is spent paying for the inflated
 error term rather than buying precision.
@@ -479,7 +509,7 @@ bias.
 ### Running the power study yourself
 
 ```bash
-npm run power                          # ~500 trials, all designs, five noise levels
+npm run power                          # 200 trials default; pass --trials=500 to match the table below
 node doe/power-study.mjs --trials=50   # quick version for a live demo
 ```
 
@@ -571,6 +601,12 @@ looks impressive.** That distinction is worth drawing out.
 12. **Concluding a factor is absent because *p* > 0.05.** Failing to detect is
     not the same as demonstrating absence. Lab 6 exists to make this concrete;
     look for it resurfacing in the final report.
+13. **Equating physical equipment limits with DOE −1 / +1 levels.** Stretching
+    all factors to hardware stops produces infeasible dud corners (e.g.,
+    `A = 90°, B = 120°`), strong curvature, and excess wear/scatter; choosing
+    an overly narrow range buries real effects under noise and kills power.
+    Remind teams that the DOE window is an engineering decision matched to the
+    objective and revised between screening and RSM.
 
 ---
 
@@ -635,6 +671,7 @@ prediction suspiciously exactly.
 | `doe/designs.js` | Design generators: full and fractional factorials, alias structure, Box-Behnken, centre points, randomisation, coding |
 | `doe/analysis.js` | OLS fitting, ANOVA with exact *F* *p*-values, lack of fit, curvature test, target optimiser |
 | `doe/catapult-doe.js` | Factor definitions, both windows, design execution, confirmation runs, CSV export |
+| `doe/browser-analysis.js` | Browser-safe coding windows (`CODING_WINDOWS`), Minitab/Excel/CSV inspection & column mapping (`inspectTabularText`, `buildConfigsFromTable`, `parseConfigCsv`), summary stats, in-app analysis, multi-target optimisation, and isolated confirmation |
 | `doe/run-study.mjs` | Runs all three phases and prints this answer key (`--noise=` to change the machine, `--target=` the goal) |
 | `doe/power-study.mjs` | Repeats each design many times and reports detection rates (`npm run power`) |
 
