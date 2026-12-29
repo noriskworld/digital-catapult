@@ -203,8 +203,9 @@ that AB is genuinely large (9.1%), so part of what looked like "D" here was the
 AB interaction. Students who spot this before seeing Lab 2 deserve credit.
 
 **Q1.6** Replication estimates *pure error* — repeat shots at identical settings
-differ only by noise. That is what supplies the denominator of the *F* tests
-even when the design itself is saturated.
+differ only by noise. The 8-run, 5-factor main-effects fit has 2 residual df
+(and zero df for interactions), while replication supplies pure-error df for
+the *F* tests without relying on interaction terms being zero.
 
 ### Lab 2 — De-aliasing (seed 2002)
 
@@ -236,10 +237,11 @@ R² = 0.9987.
 **Q2.3** AB — an *interaction* is the second-largest term in the model. Students
 who ran only main effects would have missed it entirely.
 
-**Q2.4** D fell from 5.187 to 2.307. In Lab 1, D was aliased with AB, so its
-estimate was inflated by roughly half the AB effect. Checking: 2.307 + 2.821/2 ≈
-3.72 — the right direction, and the residual gap is because the two designs use
-different runs. Full marks for identifying the alias as the cause.
+**Q2.4** D fell from 5.187 to 2.307. In Lab 1, D was aliased with AB (`D = AB`),
+so its estimate was inflated by the **full** AB effect (`E[D̂] = D + AB`).
+Checking: `2.307 + 2.821 = 5.128 m` — matching Lab 1's `5.187 m` to within
+`0.06 m`, with the tiny residual due to random noise across different runs.
+Full marks for identifying the alias as the cause.
 
 **Q2.5** With 48 shots even a 0.12% term reaches significance. Practical
 significance is the filter: keep A, B, C, D and AB (and arguably AC, AD), drop
@@ -286,8 +288,9 @@ judgement call, not a result.
 far noisier and needs far more data. The mean model would be fine on 3 reps —
 the variation model in Lab 4 is the reason for 15. See §5 for the evidence.
 
-**Q3.2** Box-Behnken never sets two factors to their extremes simultaneously and
-uses only three levels. A central composite design's axial points would sit
+**Q3.2** Box-Behnken never sets **all three** factors to their extremes
+simultaneously (avoiding the `(±1, ±1, ±1)` cube corners) and uses only three
+levels. A central composite design's axial points would sit
 outside the declared window — at pull-back angles the machine may not reach.
 
 **Fitted mean model** (coded units):
