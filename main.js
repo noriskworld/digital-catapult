@@ -4,17 +4,24 @@ import { CatapultStudio } from './studio.js';
 import { FACTOR_BOUNDS, NOISE_PRESETS, DEFAULT_NOISE_SCALE, clamp } from './constants.js';
 import {
   fullFactorial2, fractionalFactorial2, plackettBurman, boxBehnken,
-  withCentrePoints, randomiseRunOrder, encode, decode
+  centralComposite, rotatableAlpha, checkAlphaFeasibility,
+  withCentrePoints, randomiseRunOrder, encode
 } from './doe/designs.js';
-import { FACTORS, RSM_FACTORS, settingsFor } from './doe/catapult-doe.js';
 import {
   CODING_WINDOWS,
+  FACTOR_KEYS,
+  factorStats,
+  convertStep1Value,
+  autoMapHeaderless,
+  inspectTabularText,
+  buildConfigsFromTable,
+  validateDesignRows
+} from './io/tabular.js';
+import {
   summarizeByConfig,
   analyzeCollectedShots,
   optimizeMultipleTargets,
-  runConfirmationBatch,
-  inspectTabularText,
-  buildConfigsFromTable
+  runConfirmationBatch
 } from './doe/browser-analysis.js';
 
 const RUN_COLORS = [
@@ -24,6 +31,7 @@ const RUN_COLORS = [
 
 /** Beyond this many shots in one batch, only the first live replicate per config is animated. */
 const MAX_ANIMATED_SHOTS = 24;
+const MAX_RUNS = 256;
 
 let studio;
 let configSeq = 0;
@@ -50,14 +58,35 @@ let rng = Math.random;
 let activeSeed = null;
 
 const cloneCodingWindow = key => (
-  (CODING_WINDOWS[key] ?? CODING_WINDOWS.screening).factors.map(f => ({ ...f }))
+  (CODING_WINDOWS[key] ?? CODING_WINDOWS.screening).factors.map(f => ({
+    ...f,
+    type: 'continuous',
+    included: true,
+    holdValue: factorStats(f).centre
+  }))
 );
 /** Step 1 display mode: 'actual' (uncoded) or 'coded' (-1 / +1). */
 let step1Mode = 'actual';
-/** Selected DOE coding window key ('screening' | 'rsm' | 'full' | 'custom'). */
+/** Step 1 design source: 'custom' (Mode A) or 'standard' (Mode B). */
+let step1Source = 'custom';
+/** Selected DOE coding window key ('screening' | 'rsm' | 'ccdReady' | 'full' | 'custom'). */
 let codingWindowKey = 'screening';
-/** Editable DOE Low (-1) / High (+1) factor definitions (always A-E). */
+/** Editable DOE Low (-1) / High (+1) + Include / Hold factor definitions (A-E). */
 let codingLevels = cloneCodingWindow('screening');
+/** Active Mode B generator state (independent of #design-select.value). */
+let activeDesignKey = null;
+let activeDesignFactorKeys = [];
+let designAlphaMode = 'face';
+let designCentrePoints = 0;
+/** Pending table shrink target waiting for inline user confirmation. */
+let pendingShrinkTarget = null;
+/** True while Step 2 batch flights are animating on the shared studio canvas. */
+let isBatchAnimating = false;
+/** Latest strict a.2 validation result for the Step 1 grid. */
+let lastGridValidation = {
+  valid: true, errors: [], warnings: [], duds: [],
+  scaleMismatch: null, outOfRangeCells: [], decodedRows: []
+};
 /** Active highlight in the standalone top-level Catapult Studio ('all'|'A'|'B'|'C'|'D'|'E'|'Y'). */
 let highlightedItem = 'all';
 /** Active Column Mapper state while importing or pasting tabular data. */
@@ -196,7 +225,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   document.getElementById('studio-add-row-btn')?.addEventListener('click', addStudioSettingsToDesign);
 
-  // Step 1: Design (mode toggle, editable DOE levels, grid, Column Mapper).
+  // Step 1: Design (mode toggle, Include/Hold + DOE levels, Source A/B, grid, Column Mapper).
   document.getElementById('mode-actual-btn')?.addEventListener('click', () => setStep1Mode('actual'));
   document.getElementById('mode-coded-btn')?.addEventListener('click', () => setStep1Mode('coded'));
   document.getElementById('toggle-levels-btn')?.addEventListener('click', toggleLevelsPanel);
@@ -205,6 +234,7 @@ document.addEventListener('DOMContentLoaded', () => {
     else setCodingWindow(e.target.value);
   });
   document.getElementById('coding-levels-tbody')?.addEventListener('input', handleLevelInputChange);
+  document.getElementById('coding-levels-tbody')?.addEventListener('change', handleLevelControlChange);
   document.getElementById('coding-levels-tbody')?.addEventListener('click', e => {
     const animBtn = e.target.closest('.btn-anim-factor');
     if (animBtn?.dataset.factorLetter) {
@@ -225,19 +255,44 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  // Design Source switcher: (A) Custom DOE vs (B) Standard DOE Generator.
+  document.getElementById('source-custom-btn')?.addEventListener('click', () => setStep1Source('custom'));
+  document.getElementById('source-standard-btn')?.addEventListener('click', () => setStep1Source('standard'));
+
   document.getElementById('add-row-btn').addEventListener('click', () => {
-    loadedDesignMeta = null;
-    loadedDesignLabel = null;
+    clearActiveDesign();
+    clearPendingShrink();
     addConfigRow();
+    validateStep1Grid();
     updateStepSummaries();
   });
-  document.getElementById('set-runs-btn')?.addEventListener('click', () => {
-    setRunCount(document.getElementById('run-count-input')?.value);
+  // Resize strictly on change or Enter (never on input, so typing "15" won't truncate at "1").
+  document.getElementById('run-count-input')?.addEventListener('change', e => {
+    setRunCount(e.target.value);
   });
   document.getElementById('run-count-input')?.addEventListener('keydown', e => {
     if (e.key === 'Enter') {
       e.preventDefault();
       setRunCount(e.target.value);
+    }
+  });
+  document.getElementById('shrink-confirm-bar')?.addEventListener('click', e => {
+    if (e.target.closest('[data-shrink-confirm]')) {
+      if (pendingShrinkTarget !== null) {
+        applyRunCountResize(pendingShrinkTarget);
+      }
+      clearPendingShrink();
+    } else if (e.target.closest('[data-shrink-cancel]')) {
+      clearPendingShrink();
+      syncRunCountInput();
+    }
+  });
+  document.getElementById('design-validation-bar')?.addEventListener('click', e => {
+    if (e.target.closest('[data-action="clamp-all"]')) {
+      clampOutOfRangeCells();
+    } else if (e.target.closest('[data-action="switch-scale"]')) {
+      const next = e.target.closest('[data-action="switch-scale"]').dataset.targetScale;
+      if (next === 'actual' || next === 'coded') setStep1Mode(next);
     }
   });
   document.getElementById('import-csv-btn')?.addEventListener('click', () => {
@@ -247,12 +302,15 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('paste-table-btn')?.addEventListener('click', () => {
     const panel = document.getElementById('import-mapper-panel');
     if (!panel) return;
-    const isHidden = panel.classList.toggle('hidden');
-    if (!isHidden) {
-      document.getElementById('paste-textarea')?.focus();
-      if (document.getElementById('paste-textarea')?.value.trim()) {
-        refreshMapperFromText(document.getElementById('paste-textarea').value, 'pasted table');
-      }
+    if (!panel.classList.contains('hidden')) {
+      closeImportMapper();
+      return;
+    }
+    setStep1Source('custom', { keepTable: true });
+    panel.classList.remove('hidden');
+    document.getElementById('paste-textarea')?.focus();
+    if (document.getElementById('paste-textarea')?.value.trim()) {
+      refreshMapperFromText(document.getElementById('paste-textarea').value, 'pasted table');
     }
   });
   document.getElementById('mapper-close-btn')?.addEventListener('click', closeImportMapper);
@@ -265,17 +323,40 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('mapper-window-select')?.addEventListener('change', e => {
     if (!mapperState) return;
     mapperState.windowKey = e.target.value;
+    mapperState.allowClamp = false;
     renderImportMapper();
   });
   document.getElementById('mapper-header-check')?.addEventListener('change', e => {
     if (!mapperState) return;
     mapperState.hasHeader = Boolean(e.target.checked);
+    mapperState.allowClamp = false;
+    if (!mapperState.manualMappingEdited) {
+      applyDefaultMapperColumns(mapperState);
+    }
+    renderImportMapper();
+  });
+  document.getElementById('mapper-autoinclude-check')?.addEventListener('change', e => {
+    if (!mapperState) return;
+    mapperState.autoIncludeMapped = Boolean(e.target.checked);
     renderImportMapper();
   });
   document.getElementById('mapper-collapse-check')?.addEventListener('change', e => {
     if (!mapperState) return;
     mapperState.collapseReplicates = Boolean(e.target.checked);
     renderImportMapper();
+  });
+  document.getElementById('mapper-validation-bar')?.addEventListener('click', e => {
+    if (!mapperState) return;
+    if (e.target.closest('[data-mapper-action="clamp"]')) {
+      mapperState.allowClamp = true;
+      renderImportMapper();
+    } else if (e.target.closest('[data-mapper-action="unclamp"]')) {
+      mapperState.allowClamp = false;
+      renderImportMapper();
+    } else if (e.target.closest('[data-mapper-action="switch-scale"]')) {
+      const next = e.target.closest('[data-mapper-action="switch-scale"]').dataset.targetScale;
+      if (next === 'actual' || next === 'coded') setMapperScale(next);
+    }
   });
   document.getElementById('mapper-preview-table')?.addEventListener('change', handleMapperRoleChange);
   document.getElementById('mapper-replace-btn')?.addEventListener('click', () => commitImportMapper('replace'));
@@ -288,31 +369,62 @@ document.addEventListener('DOMContentLoaded', () => {
       designSelectKeyNav = true;
     } else if (e.key === 'Enter') {
       designSelectKeyNav = false;
-      if (designSelect.value) loadSelectedDesign();
+      if (designSelect.value) selectStandardDesign(designSelect.value);
     }
   });
   designSelect?.addEventListener('pointerdown', () => { designSelectKeyNav = false; });
   designSelect?.addEventListener('blur', () => { designSelectKeyNav = false; });
   designSelect?.addEventListener('change', e => {
-    if (!designSelectKeyNav && e.target.value) loadSelectedDesign();
+    if (!designSelectKeyNav && e.target.value) selectStandardDesign(e.target.value);
   });
-  document.getElementById('load-design-btn')?.addEventListener('click', loadSelectedDesign);
+  document.getElementById('design-cp-input')?.addEventListener('change', e => {
+    const val = clamp(Number.parseInt(e.target.value, 10) || 0, 0, 6);
+    e.target.value = String(val);
+    designCentrePoints = val;
+    if (activeDesignKey) generateActiveDesign();
+  });
+  document.getElementById('design-alpha-select')?.addEventListener('change', e => {
+    designAlphaMode = e.target.value || 'face';
+    if (activeDesignKey === 'ccd') generateActiveDesign();
+  });
+  document.getElementById('ccd-headroom-banner')?.addEventListener('click', e => {
+    const btn = e.target.closest('[data-ccd-action]');
+    if (!btn) return;
+    const action = btn.dataset.ccdAction;
+    if (action === 'window-ccdReady') {
+      setCodingWindow('ccdReady', { preserveIncluded: true, regenerate: true });
+    } else if (action === 'face' || action === 'max-feasible' || action === 'inscribed') {
+      designAlphaMode = action;
+      if (activeDesignKey === 'ccd') generateActiveDesign();
+    }
+  });
+  document.getElementById('design-window-hint')?.addEventListener('click', e => {
+    if (e.target.closest('[data-window-hint="rsm"]')) {
+      setCodingWindow('rsm', { preserveIncluded: true, regenerate: true });
+    }
+  });
   document.getElementById('randomise-rows-btn')?.addEventListener('click', randomiseConfigTable);
   document.getElementById('config-tbody').addEventListener('click', e => {
     if (e.target.closest('.btn-delete-row')) {
       e.target.closest('tr').remove();
-      loadedDesignMeta = null;
-      loadedDesignLabel = null;
+      clearActiveDesign();
+      clearPendingShrink();
       renumberConfigRows();
       showPreview();
+      validateStep1Grid();
       updateStepSummaries();
     }
   });
-  document.getElementById('config-tbody').addEventListener('input', () => {
-    loadedDesignMeta = null;
-    loadedDesignLabel = null;
+  document.getElementById('config-tbody').addEventListener('input', e => {
+    const inp = e.target.closest('input.grid-input');
+    if (inp) {
+      delete inp.dataset.exactValue;
+      delete inp.dataset.displayValue;
+    }
+    clearActiveDesign();
     updateCellTooltips();
     showPreview();
+    validateStep1Grid();
     updateStepSummaries();
   });
   document.getElementById('config-tbody').addEventListener('focusin', e => {
@@ -324,9 +436,12 @@ document.addEventListener('DOMContentLoaded', () => {
     if (tr) {
       const vals = readRowInputs(tr);
       if (vals.every(Number.isFinite)) {
-        const actual = step1Mode === 'coded'
-          ? decode(vals, codingLevels)
-          : Object.fromEntries(codingLevels.map((f, i) => [f.key, vals[i]]));
+        const actual = Object.fromEntries(codingLevels.map((f, i) => {
+          if (step1Mode === 'coded' && f.included !== false) {
+            return [f.key, convertStep1Value(vals[i], f, 'coded', 'actual', { clampActual: true })];
+          }
+          return [f.key, clamp(vals[i], FACTOR_BOUNDS[f.key].min, FACTOR_BOUNDS[f.key].max)];
+        }));
         studio.setSettings(actual, { source: 'grid' });
       }
     }
@@ -429,11 +544,14 @@ document.addEventListener('DOMContentLoaded', () => {
   setHighlightedItem('all', { animate: false });
 
   // Three starting configurations spanning the factor space.
-  addConfigRow(180, 100, 3, 3, 2);
-  addConfigRow(150, 110, 2, 2, 1);
-  addConfigRow(120, 95, 1, 1, 3);
+  addConfigRow({ pullBackAngle: 180, stopAngle: 100, bungeePosition: 3, armHole: 3, pinElevation: 2 });
+  addConfigRow({ pullBackAngle: 150, stopAngle: 110, bungeePosition: 2, armHole: 2, pinElevation: 1 });
+  addConfigRow({ pullBackAngle: 120, stopAngle: 95, bungeePosition: 1, armHole: 1, pinElevation: 3 });
   setNoiseScale(DEFAULT_NOISE_SCALE);
+  syncStep1SourceUI();
+  renderDesignCatalog();
   syncRunCountInput();
+  validateStep1Grid();
   renderOptTable();
   renderConfirmTable();
   updateResultsCount();
@@ -649,11 +767,12 @@ function clearStep1() {
   const ds = document.getElementById('design-select');
   if (ds) ds.value = '';
   closeImportMapper();
+  clearPendingShrink();
   configSeq = 0;
-  loadedDesignMeta = null;
-  loadedDesignLabel = null;
+  clearActiveDesign();
   syncRunCountInput();
   showPreview();
+  validateStep1Grid();
   updateStepSummaries();
   setStatus('Step 1 design table cleared.', 'info');
 }
@@ -722,6 +841,7 @@ function clearStep5() {
 
 function cleanSlate() {
   cancelIfAnimating();
+  isBatchAnimating = false;
 
   // Standalone Catapult Studio
   toggleStudioPanel(true);
@@ -731,8 +851,15 @@ function cleanSlate() {
   const ds = document.getElementById('design-select');
   if (ds) ds.value = '';
   closeImportMapper();
+  clearPendingShrink();
   step1Mode = 'actual';
+  step1Source = 'custom';
+  designAlphaMode = 'face';
+  designCentrePoints = 0;
+  const cpInput = document.getElementById('design-cp-input');
+  if (cpInput) cpInput.value = '0';
   syncModeButtons();
+  syncStep1SourceUI();
   codingWindowKey = 'screening';
   codingLevels = cloneCodingWindow('screening');
   const panel = document.getElementById('levels-panel');
@@ -744,15 +871,16 @@ function cleanSlate() {
   }
   renderCodingLevelsTable();
   updateConfigTableHeaders();
+  renderDesignCatalog();
   studio?.setTarget(null);
   studio?.reset();
   if (studio) studio.setSlowMo(false);
   syncSlowMoButton(false);
   setHighlightedItem('all', { animate: false });
   configSeq = 0;
-  loadedDesignMeta = null;
-  loadedDesignLabel = null;
+  clearActiveDesign();
   syncRunCountInput();
+  validateStep1Grid();
 
   // Step 2
   const rep = document.getElementById('replicates-input');
@@ -995,7 +1123,11 @@ function updateConfigTableHeaders() {
     if (!th) continue;
     const b = FACTOR_BOUNDS[f.key];
     const u = f.unit;
-    if (step1Mode === 'coded') {
+    const isHeld = f.included === false;
+    th.classList.toggle('col-held', isHeld);
+    if (isHeld) {
+      th.innerHTML = `${f.letter} &middot; ${escHtml(f.name)}<br><small>Held: ${formatCompactNum(f.holdValue, 3)}${u}</small>`;
+    } else if (step1Mode === 'coded') {
       th.innerHTML = `${f.letter} &middot; ${escHtml(f.name)}<br><small>&minus;1: ${formatCompactNum(f.low, 2)}${u} &middot; +1: ${formatCompactNum(f.high, 2)}${u}</small>`;
     } else {
       th.innerHTML = `${f.letter} &middot; ${escHtml(f.name)}<br><small>${b.min}${u} &ndash; ${b.max}${u}</small>`;
@@ -1003,13 +1135,39 @@ function updateConfigTableHeaders() {
   }
 }
 
+function setCellNumericValue(inp, numVal, decimals = 4) {
+  if (!inp) return;
+  const disp = numVal === null || !Number.isFinite(numVal) ? '' : formatCompactNum(numVal, decimals);
+  inp.value = disp;
+  if (disp !== '') {
+    inp.dataset.exactValue = String(numVal);
+    inp.dataset.displayValue = disp;
+  } else {
+    delete inp.dataset.exactValue;
+    delete inp.dataset.displayValue;
+  }
+}
+
+function readCellString(inp) {
+  if (!inp) return '';
+  if (inp.dataset.exactValue !== undefined && inp.value === inp.dataset.displayValue) {
+    return inp.dataset.exactValue;
+  }
+  return inp.value;
+}
+
 function readRowInputs(tr) {
   const values = [];
-  for (const key of Object.keys(INPUT_SELECTORS)) {
+  for (const key of FACTOR_KEYS) {
     const inp = tr.querySelector(INPUT_SELECTORS[key]);
-    values.push(parseFloat(inp?.value));
+    const raw = readCellString(inp).trim();
+    values.push(raw === '' ? NaN : Number(raw));
   }
   return values;
+}
+
+function readRawRowStrings(tr) {
+  return FACTOR_KEYS.map(key => readCellString(tr.querySelector(INPUT_SELECTORS[key])));
 }
 
 function updateCellTooltips() {
@@ -1019,19 +1177,19 @@ function updateCellTooltips() {
     codingLevels.forEach((f, idx) => {
       const inp = tr.querySelector(INPUT_SELECTORS[f.key]);
       if (!inp) return;
+      if (f.included === false) {
+        inp.title = `Held constant at ${formatCompactNum(f.holdValue, 3)}${f.unit}`;
+        return;
+      }
       if (!Number.isFinite(raw[idx])) {
         inp.title = '';
         return;
       }
       if (step1Mode === 'coded') {
-        const centre = (f.low + f.high) / 2;
-        const half = (f.high - f.low) / 2;
-        const actual = centre + raw[idx] * half;
+        const actual = convertStep1Value(raw[idx], f, 'coded', 'actual', { clampActual: false });
         inp.title = `Actual: ${formatCompactNum(actual, 3)}${f.unit}`;
       } else {
-        const centre = (f.low + f.high) / 2;
-        const half = (f.high - f.low) / 2;
-        const coded = (raw[idx] - centre) / half;
+        const coded = convertStep1Value(raw[idx], f, 'actual', 'coded');
         inp.title = `Coded: ${formatCompactNum(coded, 3)}`;
       }
     });
@@ -1048,14 +1206,11 @@ function setStep1Mode(nextMode) {
   for (const tr of rows) {
     const vals = readRowInputs(tr);
     const nextRow = codingLevels.map((f, i) => {
-      const v = vals[i];
-      if (!Number.isFinite(v)) return null;
-      if (step1Mode === 'actual' && nextMode === 'coded') {
-        if (f.halfRange === 0) return 0;
-        return (v - f.centre) / f.halfRange;
+      if (f.included === false) {
+        return Number.isFinite(f.holdValue) ? f.holdValue : vals[i];
       }
-      const b = FACTOR_BOUNDS[f.key];
-      return clamp(f.centre + v * f.halfRange, b.min, b.max);
+      // Uses factorStats-backed helper (fixes prior f.centre/f.halfRange NaN bug) and never silently clamps.
+      return convertStep1Value(vals[i], f, step1Mode, nextMode, { clampActual: false });
     });
     convertedRows.push(nextRow);
   }
@@ -1068,13 +1223,13 @@ function setStep1Mode(nextMode) {
     codingLevels.forEach((f, cIdx) => {
       const inp = tr.querySelector(INPUT_SELECTORS[f.key]);
       if (!inp) return;
-      const v = nextVals[cIdx];
-      inp.value = v === null ? '' : formatCompactNum(v, 4);
+      setCellNumericValue(inp, nextVals[cIdx], 4);
     });
   });
 
   updateConfigTableHeaders();
   updateCellTooltips();
+  validateStep1Grid();
   updateStepSummaries();
   showPreview();
   setStatus(
@@ -1085,18 +1240,56 @@ function setStep1Mode(nextMode) {
   );
 }
 
-function setCodingWindow(key) {
+function setCodingWindow(key, { preserveIncluded = true, preserveHold = true, regenerate = true } = {}) {
   if (!CODING_WINDOWS[key]) return;
+  const prevByKey = Object.fromEntries(codingLevels.map(f => [f.key, f]));
   codingWindowKey = key;
-  codingLevels = cloneCodingWindow(key);
+  codingLevels = cloneCodingWindow(key).map(f => {
+    const prev = prevByKey[f.key];
+    const included = preserveIncluded && prev ? prev.included !== false : true;
+    const holdValue = preserveHold && prev && !included && Number.isFinite(prev.holdValue)
+      ? prev.holdValue
+      : f.holdValue;
+    return { ...f, included, holdValue };
+  });
+
   const sel = document.getElementById('coding-window-select');
   if (sel) sel.value = key;
   renderCodingLevelsTable();
+  syncHeldCellsInGrid();
   updateConfigTableHeaders();
+  renderDesignCatalog();
+
+  if (regenerate && step1Source === 'standard' && activeDesignKey) {
+    generateActiveDesign({ quiet: false });
+  } else {
+    renderCcdControlsAndBanner();
+    validateStep1Grid();
+  }
+
   studio?.syncToCodingWindow({ resetToCentre: true });
   updateCallout();
   updateCellTooltips();
   showPreview();
+  updateStepSummaries();
+}
+
+function syncHeldCellsInGrid() {
+  const rows = document.querySelectorAll('#config-tbody tr');
+  for (const tr of rows) {
+    codingLevels.forEach(f => {
+      const inp = tr.querySelector(INPUT_SELECTORS[f.key]);
+      if (!inp) return;
+      const td = inp.closest('td');
+      const isHeld = f.included === false;
+      inp.disabled = isHeld;
+      inp.classList.toggle('grid-input-held', isHeld);
+      td?.classList.toggle('grid-cell-held', isHeld);
+      if (isHeld) {
+        setCellNumericValue(inp, f.holdValue, 4);
+      }
+    });
+  }
 }
 
 function renderCodingLevelsTable() {
@@ -1108,38 +1301,130 @@ function renderCodingLevelsTable() {
   tbody.innerHTML = codingLevels.map(f => {
     const b = FACTOR_BOUNDS[f.key];
     const span = b.max - b.min;
-    const centre = (f.low + f.high) / 2;
+    const isIncluded = f.included !== false;
+    const { centre } = factorStats(f);
     const lowPct = clamp(((f.low - b.min) / span) * 100, 0, 100);
     const widthPct = Math.max(2, clamp(((f.high - f.low) / span) * 100, 0, 100 - lowPct));
     const centrePct = clamp(((centre - b.min) / span) * 100, 0, 100);
-    const activeCls = highlightedItem === f.letter ? ' class="is-highlighted"' : '';
+    const cls = [
+      highlightedItem === f.letter ? 'is-highlighted' : '',
+      !isIncluded ? 'is-excluded' : ''
+    ].filter(Boolean).join(' ');
+
+    const barCell = isIncluded
+      ? `<div class="range-track" title="Physical ${b.min}–${b.max}${f.unit} | DOE ${formatCompactNum(f.low, 2)}–${formatCompactNum(f.high, 2)}${f.unit}">
+           <div class="range-doe-fill" style="left:${lowPct.toFixed(1)}%;width:${widthPct.toFixed(1)}%"></div>
+           <div class="range-doe-centre" style="left:${centrePct.toFixed(1)}%"></div>
+         </div>`
+      : `<span class="held-track-label">Held constant</span>`;
+
+    const midCell = isIncluded
+      ? `${formatCompactNum(centre, 3)}${f.unit}`
+      : `<input type="number" class="level-input hold-input" data-factor-key="${f.key}" min="${b.min}" max="${b.max}" step="${b.step}" value="${formatCompactNum(f.holdValue, 3)}" aria-label="${f.name} hold value" title="Constant physical value used while ${f.letter} is excluded from the DOE">`;
 
     return `
-      <tr data-factor-letter="${f.letter}" data-factor-key="${f.key}"${activeCls}>
+      <tr data-factor-letter="${f.letter}" data-factor-key="${f.key}"${cls ? ` class="${cls}"` : ''}>
+        <td class="level-inc-cell">
+          <input type="checkbox" class="include-factor-check" data-factor-key="${f.key}"${isIncluded ? ' checked' : ''} aria-label="Include ${f.letter} ${f.name} in DOE">
+        </td>
         <td class="level-factor-cell">${f.letter} &middot; ${escHtml(f.name)}</td>
         <td class="level-phys-cell">${b.min}&ndash;${b.max}${f.unit}</td>
-        <td class="level-bar-cell">
-          <div class="range-track" title="Physical ${b.min}–${b.max}${f.unit} | DOE ${formatCompactNum(f.low, 2)}–${formatCompactNum(f.high, 2)}${f.unit}">
-            <div class="range-doe-fill" style="left:${lowPct.toFixed(1)}%;width:${widthPct.toFixed(1)}%"></div>
-            <div class="range-doe-centre" style="left:${centrePct.toFixed(1)}%"></div>
-          </div>
-        </td>
-        <td><input type="number" class="level-input" data-factor-key="${f.key}" data-bound="low" min="${b.min}" max="${b.max}" step="${b.step}" value="${formatCompactNum(f.low, 3)}" aria-label="${f.name} low (-1) level"></td>
-        <td class="level-centre-cell">${formatCompactNum(centre, 3)}${f.unit}</td>
-        <td><input type="number" class="level-input" data-factor-key="${f.key}" data-bound="high" min="${b.min}" max="${b.max}" step="${b.step}" value="${formatCompactNum(f.high, 3)}" aria-label="${f.name} high (+1) level"></td>
+        <td class="level-bar-cell">${barCell}</td>
+        <td><input type="number" class="level-input" data-factor-key="${f.key}" data-bound="low" min="${b.min}" max="${b.max}" step="${b.step}" value="${formatCompactNum(f.low, 3)}" aria-label="${f.name} low (-1) level"${isIncluded ? '' : ' disabled'}></td>
+        <td class="level-centre-cell">${midCell}</td>
+        <td><input type="number" class="level-input" data-factor-key="${f.key}" data-bound="high" min="${b.min}" max="${b.max}" step="${b.step}" value="${formatCompactNum(f.high, 3)}" aria-label="${f.name} high (+1) level"${isIncluded ? '' : ' disabled'}></td>
         <td class="level-anim-cell"><button class="btn-anim-factor" type="button" data-factor-letter="${f.letter}" title="Animate ${f.letter} · ${escHtml(f.name)} from −1 to +1 on the catapult">&#9654;</button></td>
       </tr>
     `;
   }).join('');
 }
 
+function handleLevelControlChange(e) {
+  const cb = e.target.closest('input.include-factor-check');
+  if (!cb) return;
+  const key = cb.dataset.factorKey;
+  const f = codingLevels.find(item => item.key === key);
+  if (!f) return;
+
+  const nextIncluded = Boolean(cb.checked);
+  if (!nextIncluded && codingLevels.filter(item => item.included !== false).length <= 1) {
+    cb.checked = true;
+    setStatus('Keep at least 1 factor included in the DOE.', 'warning');
+    return;
+  }
+
+  f.included = nextIncluded;
+  if (!nextIncluded) {
+    const b = FACTOR_BOUNDS[key];
+    f.holdValue = clamp(Number.isFinite(f.holdValue) ? f.holdValue : factorStats(f).centre, b.min, b.max);
+  }
+
+  clearActiveDesign();
+  renderCodingLevelsTable();
+
+  // Convert cells cleanly when re-including a factor while in Coded mode.
+  const rows = document.querySelectorAll('#config-tbody tr');
+  for (const tr of rows) {
+    const inp = tr.querySelector(INPUT_SELECTORS[key]);
+    if (!inp) continue;
+    const td = inp.closest('td');
+    inp.disabled = !nextIncluded;
+    inp.classList.toggle('grid-input-held', !nextIncluded);
+    td?.classList.toggle('grid-cell-held', !nextIncluded);
+    if (!nextIncluded) {
+      setCellNumericValue(inp, f.holdValue, 4);
+    } else if (step1Mode === 'coded') {
+      const coded = convertStep1Value(f.holdValue, f, 'actual', 'coded');
+      setCellNumericValue(inp, coded === null ? 0 : coded, 4);
+    }
+  }
+
+  updateConfigTableHeaders();
+  updateCellTooltips();
+  renderDesignCatalog();
+  renderCcdControlsAndBanner();
+  studio?.syncToCodingWindow({ resetToCentre: false });
+  updateCallout();
+  validateStep1Grid();
+  updateStepSummaries();
+  setStatus(
+    nextIncluded
+      ? `Included ${f.letter} · ${f.name} in the DOE.`
+      : `Excluded ${f.letter} · ${f.name} — held constant at ${formatCompactNum(f.holdValue, 3)}${f.unit}.`,
+    'info'
+  );
+}
+
 function handleLevelInputChange(e) {
+  const holdInp = e.target.closest('input.hold-input');
+  if (holdInp) {
+    const key = holdInp.dataset.factorKey;
+    const f = codingLevels.find(item => item.key === key);
+    if (!f) return;
+    const b = FACTOR_BOUNDS[key];
+    const val = Number(holdInp.value);
+    const valid = holdInp.value !== '' && Number.isFinite(val) && val >= b.min && val <= b.max;
+    holdInp.classList.toggle('level-input-error', !valid);
+    if (!valid) return;
+
+    f.holdValue = val;
+    syncHeldCellsInGrid();
+    updateConfigTableHeaders();
+    renderDesignCatalog();
+    studio?.syncToCodingWindow({ resetToCentre: false });
+    updateCallout();
+    updateCellTooltips();
+    validateStep1Grid();
+    showPreview();
+    return;
+  }
+
   const inp = e.target.closest('input.level-input');
   if (!inp) return;
   const key = inp.dataset.factorKey;
   const tr = inp.closest('tr');
   const f = codingLevels.find(item => item.key === key);
-  if (!f || !tr) return;
+  if (!f || !tr || f.included === false) return;
 
   const b = FACTOR_BOUNDS[key];
   const lowInp = tr.querySelector('input[data-bound="low"]');
@@ -1166,7 +1451,7 @@ function handleLevelInputChange(e) {
   if (sel) sel.value = 'custom';
 
   const span = b.max - b.min;
-  const centre = (f.low + f.high) / 2;
+  const { centre } = factorStats(f);
   const lowPct = clamp(((f.low - b.min) / span) * 100, 0, 100);
   const widthPct = Math.max(2, clamp(((f.high - f.low) / span) * 100, 0, 100 - lowPct));
   const centrePct = clamp(((centre - b.min) / span) * 100, 0, 100);
@@ -1182,6 +1467,12 @@ function handleLevelInputChange(e) {
   if (cCell) cCell.textContent = `${formatCompactNum(centre, 3)}${f.unit}`;
 
   updateConfigTableHeaders();
+  if (step1Source === 'standard' && activeDesignKey) {
+    generateActiveDesign({ quiet: true });
+  } else {
+    renderCcdControlsAndBanner();
+    validateStep1Grid();
+  }
   studio?.syncToCodingWindow({ resetToCentre: false });
   updateCallout();
   updateCellTooltips();
@@ -1263,16 +1554,17 @@ function refreshStudioTelemetry() {
 function addStudioSettingsToDesign() {
   if (!studio) return;
   const s = studio.getSettings();
-  loadedDesignMeta = null;
-  loadedDesignLabel = null;
-  addConfigRow(
-    Number(formatCompactNum(s.pullBackAngle, 2)),
-    Number(formatCompactNum(s.stopAngle, 2)),
-    Number(formatCompactNum(s.bungeePosition, 2)),
-    Number(formatCompactNum(s.armHole, 2)),
-    Number(formatCompactNum(s.pinElevation, 2))
-  );
+  clearActiveDesign();
+  clearPendingShrink();
+  addConfigRow({
+    pullBackAngle: Number(formatCompactNum(s.pullBackAngle, 2)),
+    stopAngle: Number(formatCompactNum(s.stopAngle, 2)),
+    bungeePosition: Number(formatCompactNum(s.bungeePosition, 2)),
+    armHole: Number(formatCompactNum(s.armHole, 2)),
+    pinElevation: Number(formatCompactNum(s.pinElevation, 2))
+  });
   showPreview();
+  validateStep1Grid();
   updateStepSummaries();
   setStatus(
     `Added studio settings (A=${formatCompactNum(s.pullBackAngle, 1)}°, B=${formatCompactNum(s.stopAngle, 1)}°, C=${formatCompactNum(s.bungeePosition, 2)}, D=${formatCompactNum(s.armHole, 2)}, E=${formatCompactNum(s.pinElevation, 2)}) to Step 1 design table.`,
@@ -1311,7 +1603,11 @@ function updateCallout() {
   const f = codingLevels.find(item => item.letter === highlightedItem);
   if (!f) return;
   const b = FACTOR_BOUNDS[f.key];
-  const centre = (f.low + f.high) / 2;
+  if (f.included === false) {
+    el.innerHTML = `<strong>${f.letter} &middot; ${escHtml(f.name)} (Held constant):</strong> Excluded from DOE, held at <strong>${formatCompactNum(f.holdValue, 3)}${f.unit}</strong> (Physical ${b.min}&ndash;${b.max}${f.unit}). ${FACTOR_DESCRIPTIONS[f.letter]}`;
+    return;
+  }
+  const { centre } = factorStats(f);
   el.innerHTML = `<strong>${f.letter} &middot; ${escHtml(f.name)}:</strong> Physical ${b.min}&ndash;${b.max}${f.unit} &nbsp;|&nbsp; DOE &minus;1 = <strong>${formatCompactNum(f.low, 3)}${f.unit}</strong>, 0 = <strong>${formatCompactNum(centre, 3)}${f.unit}</strong>, +1 = <strong>${formatCompactNum(f.high, 3)}${f.unit}</strong>. ${FACTOR_DESCRIPTIONS[f.letter]}`;
 }
 
@@ -1339,16 +1635,16 @@ function renumberConfigRows() {
   syncRunCountInput();
 }
 
-function setRunCount(rawValue) {
-  const parsed = Number.parseInt(String(rawValue ?? '').trim(), 10);
-  if (!Number.isFinite(parsed) || Number.isNaN(parsed)) {
-    syncRunCountInput();
-    setStatus('Runs must be a whole number between 1 and 64.', 'error');
-    return;
+function clearPendingShrink() {
+  pendingShrinkTarget = null;
+  const bar = document.getElementById('shrink-confirm-bar');
+  if (bar) {
+    bar.innerHTML = '';
+    bar.classList.add('hidden');
   }
+}
 
-  const target = clamp(parsed, 1, 64);
-  const wasClamped = target !== parsed;
+function applyRunCountResize(target, { wasClamped = false } = {}) {
   const tbody = document.getElementById('config-tbody');
   if (!tbody) return;
   const current = tbody.querySelectorAll('tr').length;
@@ -1365,51 +1661,116 @@ function setRunCount(rawValue) {
   }
 
   if (target !== current) {
-    loadedDesignMeta = null;
-    loadedDesignLabel = null;
+    clearActiveDesign();
   }
   showPreview();
+  validateStep1Grid();
   updateStepSummaries();
   setStatus(
-    `Set design table to ${target} run${target === 1 ? '' : 's'}${wasClamped ? ' (clamped to 1–64)' : ''}.`,
+    `Set design table to ${target} run${target === 1 ? '' : 's'}${wasClamped ? ` (clamped to 1–${MAX_RUNS})` : ''}.`,
     'info'
   );
 }
 
-function addConfigRow(
-  pull = FACTOR_BOUNDS.pullBackAngle.default,
-  stop = FACTOR_BOUNDS.stopAngle.default,
-  bungee = FACTOR_BOUNDS.bungeePosition.default,
-  arm = FACTOR_BOUNDS.armHole.default,
-  pin = FACTOR_BOUNDS.pinElevation.default
-) {
+function setRunCount(rawValue) {
+  const trimmed = String(rawValue ?? '').trim();
+  if (!/^\d+$/.test(trimmed)) {
+    clearPendingShrink();
+    syncRunCountInput();
+    setStatus(`Runs must be a whole number between 1 and ${MAX_RUNS}.`, 'error');
+    return;
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed)) {
+    clearPendingShrink();
+    syncRunCountInput();
+    setStatus(`Runs must be a whole number between 1 and ${MAX_RUNS}.`, 'error');
+    return;
+  }
+
+  const target = clamp(parsed, 1, MAX_RUNS);
+  const wasClamped = target !== parsed;
+  const tbody = document.getElementById('config-tbody');
+  if (!tbody) return;
+  const current = tbody.querySelectorAll('tr').length;
+
+  if (target < current) {
+    const dropCount = current - target;
+    pendingShrinkTarget = target;
+    const bar = document.getElementById('shrink-confirm-bar');
+    if (bar) {
+      bar.innerHTML = `
+        <span class="banner-text">Remove the last <strong>${dropCount}</strong> run${dropCount === 1 ? '' : 's'} (shrinking table from ${current} to ${target} row${target === 1 ? '' : 's'})?</span>
+        <span class="banner-actions">
+          <button class="btn delete btn-sm" type="button" data-shrink-confirm>Confirm Shrink</button>
+          <button class="btn outline btn-sm" type="button" data-shrink-cancel>Cancel</button>
+        </span>
+      `;
+      bar.classList.remove('hidden');
+    }
+    return;
+  }
+
+  clearPendingShrink();
+  applyRunCountResize(target, { wasClamped });
+}
+
+function defaultSettingsObject() {
+  const obj = {};
+  for (const f of codingLevels) {
+    obj[f.key] = f.included === false && Number.isFinite(f.holdValue)
+      ? f.holdValue
+      : FACTOR_BOUNDS[f.key].default;
+  }
+  return obj;
+}
+
+function addConfigRow(settingsOrPull, stop, bungee, arm, pin) {
   configSeq++;
   const tr = document.createElement('tr');
   tr.dataset.id = configSeq;
 
-  const actualObj = {
-    pullBackAngle: pull,
-    stopAngle: stop,
-    bungeePosition: bungee,
-    armHole: arm,
-    pinElevation: pin
-  };
-  const encodedVals = step1Mode === 'coded' ? encode(actualObj, codingLevels) : null;
+  const base = defaultSettingsObject();
+  const actualObj = (settingsOrPull && typeof settingsOrPull === 'object')
+    ? { ...base, ...settingsOrPull }
+    : settingsOrPull === undefined
+      ? base
+      : {
+          pullBackAngle: settingsOrPull,
+          stopAngle: stop ?? base.stopAngle,
+          bungeePosition: bungee ?? base.bungeePosition,
+          armHole: arm ?? base.armHole,
+          pinElevation: pin ?? base.pinElevation
+        };
 
+  // Excluded factors always hold their configured physical holdValue.
+  for (const f of codingLevels) {
+    if (f.included === false && Number.isFinite(f.holdValue)) {
+      actualObj[f.key] = f.holdValue;
+    }
+  }
+
+  const colClasses = ['inp-pull', 'inp-stop', 'inp-bungee', 'inp-arm', 'inp-pin'];
   const cell = (idx, f, cls) => {
-    const val = step1Mode === 'coded' ? formatCompactNum(encodedVals[idx], 4) : actualObj[f.key];
-    return `<td class="grid-cell"><input type="text" inputmode="decimal" value="${val}" class="grid-input ${cls}" data-col="${idx}" data-factor-letter="${f.letter}" aria-label="${f.letter} ${f.name}"></td>`;
+    const isHeld = f.included === false;
+    return `<td class="grid-cell${isHeld ? ' grid-cell-held' : ''}"><input type="text" inputmode="decimal" value="" class="grid-input ${cls}${isHeld ? ' grid-input-held' : ''}" data-col="${idx}" data-factor-letter="${f.letter}" aria-label="${f.letter} ${f.name}"${isHeld ? ' disabled' : ''}></td>`;
   };
 
   tr.innerHTML = `
     <td class="grid-row-num"><span class="row-num-badge">#${configSeq}</span></td>
-    ${cell(0, codingLevels[0], 'inp-pull')}
-    ${cell(1, codingLevels[1], 'inp-stop')}
-    ${cell(2, codingLevels[2], 'inp-bungee')}
-    ${cell(3, codingLevels[3], 'inp-arm')}
-    ${cell(4, codingLevels[4], 'inp-pin')}
+    ${codingLevels.map((f, idx) => cell(idx, f, colClasses[idx])).join('')}
     <td class="grid-action"><button class="btn-row-del btn-delete-row" type="button" title="Remove run" aria-label="Remove run">&times;</button></td>
   `;
+
+  codingLevels.forEach(f => {
+    const inp = tr.querySelector(INPUT_SELECTORS[f.key]);
+    if (!inp) return;
+    const isHeld = f.included === false;
+    const rawVal = !isHeld && step1Mode === 'coded'
+      ? convertStep1Value(actualObj[f.key], f, 'actual', 'coded')
+      : actualObj[f.key];
+    setCellNumericValue(inp, rawVal, 4);
+  });
 
   document.getElementById('config-tbody').appendChild(tr);
   renumberConfigRows();
@@ -1425,13 +1786,22 @@ function handleGridKeydown(e) {
   const col = Number(inp.dataset.col);
   const rows = [...tbody.querySelectorAll('tr')];
   const rIdx = rows.indexOf(tr);
+  const maxCol = codingLevels.length - 1;
 
   const focusCell = (rowIdx, colIdx) => {
-    const target = rows[rowIdx]?.querySelector(`input.grid-input[data-col="${colIdx}"]`);
+    const target = rows[rowIdx]?.querySelector(`input.grid-input[data-col="${colIdx}"]:not(:disabled)`);
     if (target) {
       e.preventDefault();
       target.focus();
       target.select();
+      return true;
+    }
+    return false;
+  };
+
+  const focusHorizontal = dir => {
+    for (let c = col + dir; c >= 0 && c <= maxCol; c += dir) {
+      if (focusCell(rIdx, c)) return;
     }
   };
 
@@ -1440,120 +1810,494 @@ function handleGridKeydown(e) {
   } else if (e.key === 'ArrowUp') {
     focusCell(rIdx - 1, col);
   } else if (e.key === 'ArrowLeft' && inp.selectionStart === 0 && inp.selectionEnd === 0 && col > 0) {
-    focusCell(rIdx, col - 1);
-  } else if (e.key === 'ArrowRight' && inp.selectionStart === inp.value.length && inp.selectionEnd === inp.value.length && col < 4) {
-    focusCell(rIdx, col + 1);
+    focusHorizontal(-1);
+  } else if (e.key === 'ArrowRight' && inp.selectionStart === inp.value.length && inp.selectionEnd === inp.value.length && col < maxCol) {
+    focusHorizontal(1);
   }
 }
 
-const DESIGN_LIBRARY = {
-  'frac-iii': {
-    label: '2^(5-2) res III',
-    factors: FACTORS,
-    meta: { type: 'fractional', k: 5, generators: ['D=AB', 'E=AC'] },
-    build: () => fractionalFactorial2(5, ['D=AB', 'E=AC'])
-  },
-  'pb-12': {
-    label: 'Plackett-Burman 12',
-    factors: FACTORS,
-    meta: { type: 'pb', k: 5, runs: 12 },
-    build: () => plackettBurman(5, 12)
-  },
-  'frac-v': {
-    label: '2^(5-1) res V',
-    factors: FACTORS,
-    meta: { type: 'fractional', k: 5, generators: ['E=ABCD'] },
-    build: () => fractionalFactorial2(5, ['E=ABCD'])
-  },
-  'frac-v-cp': {
-    label: '2^(5-1) res V + 4 CP',
-    factors: FACTORS,
-    meta: { type: 'fractional', k: 5, generators: ['E=ABCD'] },
-    build: () => withCentrePoints(fractionalFactorial2(5, ['E=ABCD']), 4)
-  },
-  full: {
-    label: '2^5 full factorial',
-    factors: FACTORS,
-    meta: { type: 'full', k: 5 },
-    build: () => fullFactorial2(5)
-  },
-  'full-cp': {
-    label: '2^5 full + 4 CP',
-    factors: FACTORS,
-    meta: { type: 'full', k: 5 },
-    build: () => withCentrePoints(fullFactorial2(5), 4)
-  },
-  bbd: {
-    label: 'Box-Behnken (3F)',
-    factors: RSM_FACTORS,
-    meta: { type: 'bbd', k: 3 },
-    build: () => boxBehnken(3)
-  }
-};
+/* --------------------------------- Design Source (A Custom / B Standard DOE) */
 
-function loadSelectedDesign() {
-  const key = document.getElementById('design-select')?.value;
-  const design = DESIGN_LIBRARY[key];
-  if (!design) {
-    setStatus('Choose a design from the list first.', 'error');
+function getIncludedFactors() {
+  return codingLevels.filter(f => f.included !== false);
+}
+
+function getDesignCatalogFor(k) {
+  if (k === 2) {
+    return [
+      {
+        key: 'full', optionLabel: 'Full factorial — 2^2 (4 + CP runs)', shortLabel: 'Full 2^2',
+        defaultCp: 0, meta: () => ({ type: 'full', k: 2 }),
+        build: cp => withCentrePoints(fullFactorial2(2), cp)
+      },
+      {
+        key: 'ccd', optionLabel: 'Response surface — CCD 2F (8 + CP runs)', shortLabel: 'CCD 2F',
+        defaultCp: 3, isCcd: true, meta: () => ({ type: 'ccd', k: 2 }),
+        build: (cp, alphaArg) => centralComposite(2, { alpha: alphaArg, centrePoints: cp })
+      }
+    ];
+  }
+  if (k === 3) {
+    return [
+      {
+        key: 'full', optionLabel: 'Full factorial — 2^3 (8 + CP runs)', shortLabel: 'Full 2^3',
+        defaultCp: 0, meta: () => ({ type: 'full', k: 3 }),
+        build: cp => withCentrePoints(fullFactorial2(3), cp)
+      },
+      {
+        key: 'bbd', optionLabel: 'Response surface — Box-Behnken 3F (12 + CP runs)', shortLabel: 'Box-Behnken 3F',
+        defaultCp: 3, meta: () => ({ type: 'bbd', k: 3 }),
+        build: cp => boxBehnken(3, cp)
+      },
+      {
+        key: 'ccd', optionLabel: 'Response surface — CCD 3F (14 + CP runs)', shortLabel: 'CCD 3F',
+        defaultCp: 3, isCcd: true, meta: () => ({ type: 'ccd', k: 3 }),
+        build: (cp, alphaArg) => centralComposite(3, { alpha: alphaArg, centrePoints: cp })
+      }
+    ];
+  }
+  if (k === 4) {
+    return [
+      {
+        key: 'frac-iv', optionLabel: 'Screening — 2^(4-1) res IV, D=ABC (8 + CP runs)', shortLabel: '2^(4-1) res IV',
+        defaultCp: 0, meta: () => ({ type: 'fractional', k: 4, generators: ['D=ABC'] }),
+        build: cp => withCentrePoints(fractionalFactorial2(4, ['D=ABC']), cp)
+      },
+      {
+        key: 'full', optionLabel: 'Full factorial — 2^4 (16 + CP runs)', shortLabel: 'Full 2^4',
+        defaultCp: 0, meta: () => ({ type: 'full', k: 4 }),
+        build: cp => withCentrePoints(fullFactorial2(4), cp)
+      },
+      {
+        key: 'bbd', optionLabel: 'Response surface — Box-Behnken 4F (24 + CP runs)', shortLabel: 'Box-Behnken 4F',
+        defaultCp: 3, meta: () => ({ type: 'bbd', k: 4 }),
+        build: cp => boxBehnken(4, cp)
+      },
+      {
+        key: 'ccd', optionLabel: 'Response surface — CCD 4F (24 + CP runs)', shortLabel: 'CCD 4F',
+        defaultCp: 3, isCcd: true, meta: () => ({ type: 'ccd', k: 4 }),
+        build: (cp, alphaArg) => centralComposite(4, { alpha: alphaArg, centrePoints: cp })
+      }
+    ];
+  }
+  if (k === 5) {
+    return [
+      {
+        key: 'frac-iii', optionLabel: 'Screening — 2^(5-2) res III (8 + CP runs)', shortLabel: '2^(5-2) res III',
+        defaultCp: 0, meta: () => ({ type: 'fractional', k: 5, generators: ['D=AB', 'E=AC'] }),
+        build: cp => withCentrePoints(fractionalFactorial2(5, ['D=AB', 'E=AC']), cp)
+      },
+      {
+        key: 'pb-12', optionLabel: 'Screening — Plackett-Burman (12 + CP runs)', shortLabel: 'Plackett-Burman 12',
+        defaultCp: 0, meta: () => ({ type: 'pb', k: 5, runs: 12 }),
+        build: cp => withCentrePoints(plackettBurman(5, 12), cp)
+      },
+      {
+        key: 'frac-v', optionLabel: 'De-alias — 2^(5-1) res V (16 + CP runs)', shortLabel: '2^(5-1) res V',
+        defaultCp: 0, meta: () => ({ type: 'fractional', k: 5, generators: ['E=ABCD'] }),
+        build: cp => withCentrePoints(fractionalFactorial2(5, ['E=ABCD']), cp)
+      },
+      {
+        key: 'full', optionLabel: 'Full factorial — 2^5 (32 + CP runs)', shortLabel: 'Full 2^5',
+        defaultCp: 0, meta: () => ({ type: 'full', k: 5 }),
+        build: cp => withCentrePoints(fullFactorial2(5), cp)
+      },
+      {
+        key: 'bbd', optionLabel: 'Response surface — Box-Behnken 5F (40 + CP runs)', shortLabel: 'Box-Behnken 5F',
+        defaultCp: 6, meta: () => ({ type: 'bbd', k: 5 }),
+        build: cp => boxBehnken(5, cp)
+      },
+      {
+        key: 'ccd', optionLabel: 'Response surface — CCD 5F half-fraction, E=ABCD (26 + CP runs)', shortLabel: 'CCD 5F (half-frac)',
+        defaultCp: 3, isCcd: true, halfFraction: true, meta: () => ({ type: 'ccd', k: 5, halfFraction: true }),
+        build: (cp, alphaArg) => centralComposite(5, { alpha: alphaArg, centrePoints: cp, halfFraction: true })
+      }
+    ];
+  }
+  return [];
+}
+
+function clearActiveDesign() {
+  activeDesignKey = null;
+  activeDesignFactorKeys = [];
+  loadedDesignMeta = null;
+  loadedDesignLabel = null;
+  renderActiveDesignPill();
+  renderCcdControlsAndBanner();
+  renderDesignWindowHint();
+}
+
+function renderActiveDesignPill() {
+  const pill = document.getElementById('active-design-pill');
+  if (!pill) return;
+  const rowCount = document.querySelectorAll('#config-tbody tr').length;
+  if (loadedDesignLabel && rowCount > 0) {
+    pill.textContent = `Loaded: ${loadedDesignLabel} · ${rowCount} runs`;
+    pill.classList.remove('hidden');
+  } else {
+    pill.textContent = '';
+    pill.classList.add('hidden');
+  }
+}
+
+function setStep1Source(nextSource, { keepTable = true } = {}) {
+  if (nextSource !== 'custom' && nextSource !== 'standard') return;
+  step1Source = nextSource;
+  if (nextSource === 'custom') {
+    activeDesignKey = null;
+    activeDesignFactorKeys = [];
+    if (!keepTable) {
+      document.getElementById('config-tbody').innerHTML = '';
+      configSeq = 0;
+      clearActiveDesign();
+    }
+  }
+  syncStep1SourceUI();
+  renderDesignCatalog();
+  renderCcdControlsAndBanner();
+  renderDesignWindowHint();
+  renderActiveDesignPill();
+  validateStep1Grid();
+  updateStepSummaries();
+}
+
+function syncStep1SourceUI() {
+  const customBtn = document.getElementById('source-custom-btn');
+  const stdBtn = document.getElementById('source-standard-btn');
+  const modeAToolbar = document.getElementById('mode-a-toolbar');
+  const modeBToolbar = document.getElementById('mode-b-toolbar');
+  const isStd = step1Source === 'standard';
+
+  customBtn?.classList.toggle('active', !isStd);
+  customBtn?.setAttribute('aria-pressed', String(!isStd));
+  stdBtn?.classList.toggle('active', isStd);
+  stdBtn?.setAttribute('aria-pressed', String(isStd));
+  modeAToolbar?.classList.toggle('hidden', isStd);
+  modeBToolbar?.classList.toggle('hidden', !isStd);
+}
+
+function renderDesignCatalog() {
+  const included = getIncludedFactors();
+  const held = codingLevels.filter(f => f.included === false);
+  const chip = document.getElementById('mode-b-factors-chip');
+  const sel = document.getElementById('design-select');
+  const k = included.length;
+
+  if (chip) {
+    if (k < 2) {
+      chip.className = 'mode-b-factors-chip is-warn';
+      chip.textContent = `Active: ${k} factor (${included.map(f => f.letter).join(', ') || 'none'}) — select 2 to 5 factors above to generate a standard DOE design.`;
+    } else {
+      chip.className = 'mode-b-factors-chip';
+      const heldBit = held.length
+        ? ` · Held: ${held.map(f => `${f.letter} = ${formatCompactNum(f.holdValue, 3)}${f.unit}`).join(', ')}`
+        : ' · All 5 factors active';
+      chip.textContent = `Active: ${k} factor${k === 1 ? '' : 's'} (${included.map(f => f.letter).join(', ')})${heldBit}`;
+    }
+  }
+
+  if (!sel) return;
+  const catalog = getDesignCatalogFor(k);
+  if (catalog.length === 0) {
+    sel.disabled = true;
+    sel.innerHTML = '<option value="">Select 2–5 factors above…</option>';
     return;
   }
 
-  const useCustomLevels = codingWindowKey === 'custom' || codingWindowKey === 'full';
-  if (!useCustomLevels) {
-    setCodingWindow(key === 'bbd' ? 'rsm' : 'screening');
+  sel.disabled = false;
+  sel.innerHTML = [
+    '<option value="">Choose a design to load…</option>',
+    ...catalog.map(item => `<option value="${item.key}">${escHtml(item.optionLabel)}</option>`)
+  ].join('');
+  sel.value = '';
+}
+
+function ccdAlphaInfo(included) {
+  const k = included.length;
+  const alphaRot = rotatableAlpha(k, { halfFraction: k === 5 });
+  const feasRot = checkAlphaFeasibility(included, alphaRot, FACTOR_BOUNDS);
+  const maxAlpha = feasRot.maxAlpha;
+  const hasMaxFeasible = maxAlpha > 1.005 && maxAlpha < alphaRot - 0.005;
+  return { k, alphaRot, feasRot, maxAlpha, hasMaxFeasible };
+}
+
+function renderCcdControlsAndBanner() {
+  const alphaWrap = document.getElementById('design-alpha-wrap');
+  const alphaSel = document.getElementById('design-alpha-select');
+  const banner = document.getElementById('ccd-headroom-banner');
+  const isCcdActive = step1Source === 'standard' && activeDesignKey === 'ccd';
+
+  if (!isCcdActive) {
+    alphaWrap?.classList.add('hidden');
+    if (banner) {
+      banner.innerHTML = '';
+      banner.classList.add('hidden');
+    }
+    return;
   }
 
-  const activeLevels = useCustomLevels
-    ? codingLevels.slice(0, design.factors.length)
-    : design.factors;
-  const rows = design.build();
+  const included = getIncludedFactors();
+  if (included.length < 2) {
+    alphaWrap?.classList.add('hidden');
+    banner?.classList.add('hidden');
+    return;
+  }
+
+  const { alphaRot, feasRot, maxAlpha, hasMaxFeasible } = ccdAlphaInfo(included);
+  if (designAlphaMode === 'max-feasible' && !hasMaxFeasible) {
+    designAlphaMode = feasRot.feasible ? 'rotatable' : 'face';
+  }
+
+  alphaWrap?.classList.remove('hidden');
+  if (alphaSel) {
+    const opts = [
+      ['face', 'Face-centered (α = 1.0)'],
+      ['rotatable', `Rotatable CCC (α = ${formatCompactNum(alphaRot, 3)} · ${feasRot.feasible ? 'Fits ✓' : 'Overshoots ✗'})`]
+    ];
+    if (hasMaxFeasible) {
+      opts.push(['max-feasible', `Max feasible uniform (α = ${formatCompactNum(maxAlpha, 3)})`]);
+    }
+    opts.push(['inscribed', `Inscribed CCI (cube ±${formatCompactNum(1 / alphaRot, 3)}, axial ±1)`]);
+    alphaSel.innerHTML = opts.map(([val, lbl]) => (
+      `<option value="${val}"${val === designAlphaMode ? ' selected' : ''}>${escHtml(lbl)}</option>`
+    )).join('');
+  }
+
+  if (!banner) return;
+  if (designAlphaMode === 'rotatable' && !feasRot.feasible) {
+    const details = feasRot.overshoots.map(o => {
+      const parts = [];
+      if (o.overLow) parts.push(`${formatCompactNum(o.lowActual, 1)}${o.unit} < ${o.min}${o.unit}`);
+      if (o.overHigh) parts.push(`${formatCompactNum(o.highActual, 1)}${o.unit} > ${o.max}${o.unit}`);
+      return `<strong>${o.letter}</strong> (${parts.join(', ')})`;
+    }).join(' · ');
+    const maxBtn = hasMaxFeasible
+      ? `<button class="btn outline btn-sm" type="button" data-ccd-action="max-feasible">Use Max Feasible α (${formatCompactNum(maxAlpha, 3)})</button>`
+      : '';
+    banner.className = 'validation-banner banner-error';
+    banner.innerHTML = `
+      <span class="banner-text"><strong>CCD Headroom Lesson:</strong> Rotatable CCC (α = ${formatCompactNum(alphaRot, 3)}) overshoots physical limits: ${details}. Axial points are left unclamped so Step 2 stays blocked until you pick a remedy:</span>
+      <span class="banner-actions">
+        <button class="btn outline btn-sm" type="button" data-ccd-action="face">Use Face-Centered (1.0)</button>
+        ${maxBtn}
+        <button class="btn outline btn-sm" type="button" data-ccd-action="inscribed">Use Inscribed (CCI)</button>
+        <button class="btn secondary btn-sm" type="button" data-ccd-action="window-ccdReady">Use CCD-Ready Headroom Window</button>
+      </span>
+    `;
+    banner.classList.remove('hidden');
+  } else if (designAlphaMode === 'rotatable' && feasRot.feasible) {
+    banner.className = 'validation-banner banner-ok';
+    banner.innerHTML = `<span class="banner-text"><strong>✓ Fits inside physical limits:</strong> Rotatable CCC (α = ${formatCompactNum(alphaRot, 3)}) stays within all factor bounds with zero overshoot (max feasible α = ${formatCompactNum(maxAlpha, 3)}).</span>`;
+    banner.classList.remove('hidden');
+  } else if (designAlphaMode === 'inscribed') {
+    banner.className = 'validation-banner banner-info';
+    banner.innerHTML = `<span class="banner-text"><strong>Inscribed (CCI):</strong> Axial stars stay at ±1 and factorial cube shrinks to ±${formatCompactNum(1 / alphaRot, 3)} to preserve rotatability inside tight physical stops. (Fresh round only — cannot augment an existing unit cube.)</span>`;
+    banner.classList.remove('hidden');
+  } else if (designAlphaMode === 'max-feasible') {
+    banner.className = 'validation-banner banner-info';
+    banner.innerHTML = `<span class="banner-text"><strong>Max Feasible Uniform α = ${formatCompactNum(maxAlpha, 3)}:</strong> Symmetric compromise pushing axial stars right up to the nearest physical stop without overshoot.</span>`;
+    banner.classList.remove('hidden');
+  } else {
+    banner.innerHTML = '';
+    banner.classList.add('hidden');
+  }
+}
+
+function renderDesignWindowHint() {
+  const hint = document.getElementById('design-window-hint');
+  if (!hint) return;
+  const includedKeys = getIncludedFactors().map(f => f.key);
+  const isLab3Bbd = step1Source === 'standard'
+    && activeDesignKey === 'bbd'
+    && includedKeys.length === 3
+    && includedKeys[0] === 'pullBackAngle'
+    && includedKeys[1] === 'stopAngle'
+    && includedKeys[2] === 'bungeePosition'
+    && codingWindowKey === 'screening';
+
+  if (isLab3Bbd) {
+    hint.className = 'validation-banner banner-info';
+    hint.innerHTML = `
+      <span class="banner-text">Lab 3 uses the <strong>RSM window</strong> (A: 150–190°, B: 95–112°, C: 1.5–4.5) rather than Screening levels.</span>
+      <span class="banner-actions">
+        <button class="btn secondary btn-sm" type="button" data-window-hint="rsm">Apply RSM Window</button>
+      </span>
+    `;
+    hint.classList.remove('hidden');
+  } else {
+    hint.innerHTML = '';
+    hint.classList.add('hidden');
+  }
+}
+
+function selectStandardDesign(key) {
+  const included = getIncludedFactors();
+  const entry = getDesignCatalogFor(included.length).find(d => d.key === key);
+  if (!entry) {
+    setStatus('Select a valid design for the currently included factors.', 'error');
+    return;
+  }
+
+  activeDesignKey = key;
+  activeDesignFactorKeys = included.map(f => f.key);
+  designCentrePoints = entry.defaultCp;
+  if (entry.isCcd) designAlphaMode = 'face';
+
+  const cpInput = document.getElementById('design-cp-input');
+  if (cpInput) cpInput.value = String(designCentrePoints);
+  const sel = document.getElementById('design-select');
+  if (sel) sel.value = '';
+
+  generateActiveDesign({ quiet: false });
+}
+
+function generateActiveDesign({ quiet = false } = {}) {
+  const included = getIncludedFactors();
+  const catalog = getDesignCatalogFor(included.length);
+  const entry = catalog.find(d => d.key === activeDesignKey);
+  if (!entry) {
+    clearActiveDesign();
+    return;
+  }
+
+  let alphaArg = 'face';
+  let alphaTag = '';
+  let ccdOvershoot = false;
+
+  if (entry.isCcd) {
+    const info = ccdAlphaInfo(included);
+    if (designAlphaMode === 'max-feasible' && !info.hasMaxFeasible) {
+      designAlphaMode = info.feasRot.feasible ? 'rotatable' : 'face';
+    }
+    if (designAlphaMode === 'rotatable') {
+      alphaArg = 'rotatable';
+      alphaTag = ` · CCC α=${formatCompactNum(info.alphaRot, 3)}`;
+      ccdOvershoot = !info.feasRot.feasible;
+    } else if (designAlphaMode === 'max-feasible') {
+      alphaArg = info.maxAlpha;
+      alphaTag = ` · α=${formatCompactNum(info.maxAlpha, 3)}`;
+    } else if (designAlphaMode === 'inscribed') {
+      alphaArg = 'inscribed';
+      alphaTag = ' · CCI';
+    } else {
+      alphaArg = 'face';
+      alphaTag = ' · Face-centered';
+    }
+  }
+
+  const cp = clamp(Number.parseInt(designCentrePoints, 10) || 0, 0, 6);
+  designCentrePoints = cp;
+  const rows = entry.build(cp, alphaArg);
+
   document.getElementById('config-tbody').innerHTML = '';
   configSeq = 0;
+  clearPendingShrink();
 
   for (const codedRow of rows) {
-    const s = useCustomLevels
-      ? {
-          ...decode([0, 0, 0, 0, 0], codingLevels),
-          ...decode(codedRow, activeLevels)
-        }
-      : settingsFor(codedRow, design.factors);
-    addConfigRow(
-      clamp(s.pullBackAngle, FACTOR_BOUNDS.pullBackAngle.min, FACTOR_BOUNDS.pullBackAngle.max),
-      clamp(s.stopAngle, FACTOR_BOUNDS.stopAngle.min, FACTOR_BOUNDS.stopAngle.max),
-      clamp(s.bungeePosition, FACTOR_BOUNDS.bungeePosition.min, FACTOR_BOUNDS.bungeePosition.max),
-      clamp(s.armHole, FACTOR_BOUNDS.armHole.min, FACTOR_BOUNDS.armHole.max),
-      clamp(s.pinElevation, FACTOR_BOUNDS.pinElevation.min, FACTOR_BOUNDS.pinElevation.max)
-    );
+    const rowObj = {};
+    for (const f of codingLevels) {
+      rowObj[f.key] = f.included === false ? f.holdValue : factorStats(f).centre;
+    }
+    included.forEach((f, idx) => {
+      const { centre, halfRange } = factorStats(f);
+      rowObj[f.key] = centre + codedRow[idx] * halfRange;
+    });
+    addConfigRow(rowObj);
   }
 
-  loadedDesignMeta = design.meta;
-  loadedDesignLabel = design.label;
+  activeDesignFactorKeys = included.map(f => f.key);
+  loadedDesignMeta = entry.meta();
+  const cpTag = cp > 0 ? ` + ${cp} CP` : '';
+  loadedDesignLabel = `${entry.shortLabel}${alphaTag}${cpTag}`;
+
+  renderActiveDesignPill();
+  renderCcdControlsAndBanner();
+  renderDesignWindowHint();
   syncRunCountInput();
   showPreview();
+  const validation = validateStep1Grid();
   updateStepSummaries();
-  const held = design.factors.length < 5
-    ? ' Factors outside the design are held at their centre values.'
-    : '';
-  const windowNote = useCustomLevels ? ` (using ${codingWindowKey} DOE levels)` : '';
-  setStatus(`Loaded ${design.label}: ${rows.length} runs${windowNote}.${held} Continue to Step 2: Execute.`, 'success');
+
+  if (!quiet) {
+    const held = codingLevels.filter(f => f.included === false);
+    const heldNote = held.length
+      ? ` Held constant: ${held.map(f => `${f.letter}=${formatCompactNum(f.holdValue, 3)}`).join(', ')}.`
+      : '';
+    if (ccdOvershoot || !validation.valid) {
+      setStatus(`Loaded ${loadedDesignLabel} (${rows.length} runs). ${validation.errors.length} axial cell(s) exceed physical limits — pick a CCD remedy above before running.${heldNote}`, 'error');
+    } else {
+      setStatus(`Loaded ${loadedDesignLabel}: ${rows.length} runs.${heldNote} Continue to Step 2: Execute.`, 'success');
+    }
+  }
 }
 
 function randomiseConfigTable() {
-  const configs = readConfigs();
-  if (!configs) return;
-  if (configs.length < 2) {
+  const rows = [...document.querySelectorAll('#config-tbody tr')];
+  if (rows.length < 2) {
     setStatus('Add at least two configurations to randomise run order.', 'error');
     return;
   }
 
-  const shuffled = randomiseRunOrder(configs, Math.random);
+  clearPendingShrink();
+  const savedActiveKey = activeDesignKey;
+  const savedFactorKeys = [...activeDesignFactorKeys];
+  const savedMeta = loadedDesignMeta;
+  const savedLabel = loadedDesignLabel;
+
+  const currentRows = rows.map(tr => FACTOR_KEYS.map(key => {
+    const inp = tr.querySelector(INPUT_SELECTORS[key]);
+    return {
+      value: inp ? inp.value : '',
+      exactValue: inp?.dataset.exactValue,
+      displayValue: inp?.dataset.displayValue
+    };
+  }));
+  const shuffled = randomiseRunOrder(currentRows, Math.random);
+
   document.getElementById('config-tbody').innerHTML = '';
   configSeq = 0;
-  for (const c of shuffled) {
-    addConfigRow(c.pullBackAngle, c.stopAngle, c.bungeePosition, c.armHole, c.pinElevation);
+  for (const rawCells of shuffled) {
+    const obj = {};
+    codingLevels.forEach((f, idx) => {
+      const cell = rawCells[idx];
+      const str = cell.exactValue !== undefined && cell.value === cell.displayValue
+        ? cell.exactValue
+        : cell.value;
+      const trimmed = String(str ?? '').trim();
+      const val = trimmed === '' ? NaN : Number(trimmed);
+      if (f.included === false) obj[f.key] = f.holdValue;
+      else if (step1Mode === 'coded') obj[f.key] = Number.isFinite(val) ? convertStep1Value(val, f, 'coded', 'actual', { clampActual: false }) : NaN;
+      else obj[f.key] = Number.isFinite(val) ? val : NaN;
+    });
+    addConfigRow(obj);
+    // Preserve exact cell display text and high-precision exactValue metadata.
+    const lastTr = document.getElementById('config-tbody').lastElementChild;
+    if (lastTr) {
+      codingLevels.forEach((f, idx) => {
+        if (f.included !== false) {
+          const inp = lastTr.querySelector(INPUT_SELECTORS[f.key]);
+          if (!inp) return;
+          const cell = rawCells[idx];
+          inp.value = cell.value;
+          if (cell.exactValue !== undefined && cell.value === cell.displayValue) {
+            inp.dataset.exactValue = cell.exactValue;
+            inp.dataset.displayValue = cell.displayValue;
+          } else {
+            delete inp.dataset.exactValue;
+            delete inp.dataset.displayValue;
+          }
+        }
+      });
+    }
   }
+
+  activeDesignKey = savedActiveKey;
+  activeDesignFactorKeys = savedFactorKeys;
+  loadedDesignMeta = savedMeta;
+  loadedDesignLabel = savedLabel;
+
   showPreview();
+  validateStep1Grid();
   updateStepSummaries();
   setStatus(`Randomised order of ${shuffled.length} configurations. Note: seeded runs differ from standard order.`, 'info');
 }
@@ -1570,13 +2314,14 @@ function applyImportedConfigs(parsed, { mode = 'replace', sourceLabel = 'data' }
   }
 
   for (const r of parsed.rows) {
-    addConfigRow(r.pullBackAngle, r.stopAngle, r.bungeePosition, r.armHole, r.pinElevation);
+    addConfigRow(r);
   }
 
-  loadedDesignMeta = null;
-  loadedDesignLabel = null;
+  clearActiveDesign();
+  clearPendingShrink();
   syncRunCountInput();
   showPreview();
+  validateStep1Grid();
   updateStepSummaries();
 
   const notes = [];
@@ -1589,9 +2334,154 @@ function applyImportedConfigs(parsed, { mode = 'replace', sourceLabel = 'data' }
   return true;
 }
 
+/* ------------------------------------------- Live a.2 Grid Validation */
+
+function syncLaunchButtonState() {
+  const launchBtn = document.getElementById('launch-btn');
+  if (!launchBtn) return;
+  const rowCount = document.querySelectorAll('#config-tbody tr').length;
+  launchBtn.disabled = isBatchAnimating || rowCount === 0 || !lastGridValidation.valid;
+}
+
+function validateStep1Grid() {
+  const trs = [...document.querySelectorAll('#config-tbody tr')];
+  const rawRows = trs.map(tr => readRawRowStrings(tr));
+  const validation = validateDesignRows(rawRows, {
+    mode: step1Mode,
+    codingLevels,
+    bounds: FACTOR_BOUNDS
+  });
+  lastGridValidation = validation;
+
+  // Clear previous cell/row error/dud classes.
+  trs.forEach(tr => {
+    tr.classList.remove('row-error', 'row-dud');
+    tr.querySelectorAll('td.cell-error').forEach(td => td.classList.remove('cell-error'));
+  });
+
+  // Restore base tooltips before layering error/dud hints.
+  updateCellTooltips();
+
+  const errRows = new Set();
+  for (const err of validation.errors) {
+    const tr = trs[err.rowIndex];
+    if (!tr) continue;
+    errRows.add(err.rowIndex);
+    const f = codingLevels[err.colIndex];
+    const inp = f ? tr.querySelector(INPUT_SELECTORS[f.key]) : null;
+    const td = inp?.closest('td');
+    td?.classList.add('cell-error');
+    if (inp) inp.title = err.message;
+  }
+  errRows.forEach(rIdx => trs[rIdx]?.classList.add('row-error'));
+
+  for (const dud of validation.duds) {
+    const tr = trs[dud.rowIndex];
+    if (!tr) continue;
+    tr.classList.add('row-dud');
+    const badge = tr.querySelector('.row-num-badge');
+    if (badge) badge.title = dud.message;
+  }
+
+  const bar = document.getElementById('design-validation-bar');
+  if (bar) {
+    const hasErr = validation.errors.length > 0;
+    const hasMismatch = Boolean(validation.scaleMismatch);
+    const hasDuds = validation.duds.length > 0;
+    if (!hasErr && !hasMismatch && !hasDuds) {
+      bar.innerHTML = '';
+      bar.classList.add('hidden');
+    } else {
+      const parts = [];
+      const actions = [];
+      if (hasErr) {
+        const oobCount = validation.outOfRangeCells.length;
+        const otherCount = validation.errors.length - oobCount;
+        const firstMsg = validation.errors[0].message;
+        const countBits = [];
+        if (oobCount) countBits.push(`${oobCount} out-of-range cell${oobCount === 1 ? '' : 's'}`);
+        if (otherCount) countBits.push(`${otherCount} missing/non-numeric cell${otherCount === 1 ? '' : 's'}`);
+        parts.push(`<strong>Blocked:</strong> ${countBits.join(' and ')} (e.g. ${escHtml(firstMsg)}).`);
+        if (oobCount > 0) {
+          actions.push(`<button class="btn outline btn-sm" type="button" data-action="clamp-all">Clamp ${oobCount} cell${oobCount === 1 ? '' : 's'} to physical limits</button>`);
+        }
+      }
+      if (hasMismatch) {
+        const target = validation.scaleMismatch.suggested;
+        parts.push(`<strong>Scale check:</strong> ${escHtml(validation.scaleMismatch.reason)}`);
+        actions.push(`<button class="btn secondary btn-sm" type="button" data-action="switch-scale" data-target-scale="${target}">Switch to ${target === 'coded' ? 'Coded (−1 / +1)' : 'Actual Units'}</button>`);
+      }
+      if (hasDuds) {
+        parts.push(`<strong>Advisory:</strong> ${validation.duds.length} run${validation.duds.length === 1 ? '' : 's'} will be a 0 m dud (pull-back ≤ stop + 1.5·pin).`);
+      }
+      bar.className = `validation-banner ${hasErr ? 'banner-error' : 'banner-warn'}`;
+      bar.innerHTML = `
+        <span class="banner-text">${parts.join(' ')}</span>
+        ${actions.length ? `<span class="banner-actions">${actions.join('')}</span>` : ''}
+      `;
+      bar.classList.remove('hidden');
+    }
+  }
+
+  syncLaunchButtonState();
+  return validation;
+}
+
+function clampOutOfRangeCells() {
+  const trs = [...document.querySelectorAll('#config-tbody tr')];
+  const oob = lastGridValidation.outOfRangeCells;
+  if (!oob.length) return;
+
+  let touchedHold = false;
+  for (const err of oob) {
+    const f = codingLevels[err.colIndex];
+    const b = f ? FACTOR_BOUNDS[f.key] : null;
+    if (!f || !b) continue;
+    const clampedActual = clamp(err.actual, b.min, b.max);
+    if (f.included === false) {
+      f.holdValue = clampedActual;
+      touchedHold = true;
+      continue;
+    }
+    const tr = trs[err.rowIndex];
+    const inp = tr?.querySelector(INPUT_SELECTORS[f.key]);
+    if (!inp) continue;
+    const nextVal = step1Mode === 'coded'
+      ? convertStep1Value(clampedActual, f, 'actual', 'coded')
+      : clampedActual;
+    setCellNumericValue(inp, nextVal, 4);
+  }
+
+  if (touchedHold) {
+    renderCodingLevelsTable();
+    syncHeldCellsInGrid();
+    updateConfigTableHeaders();
+  }
+
+  clearActiveDesign();
+  updateCellTooltips();
+  validateStep1Grid();
+  updateStepSummaries();
+  showPreview();
+  setStatus(`Clamped ${oob.length} out-of-range cell${oob.length === 1 ? '' : 's'} to physical limits.`, 'warning');
+}
+
 /* ------------------------------------------- Interactive Column Mapper UI */
 
+function applyDefaultMapperColumns(state) {
+  if (state.hasHeader) {
+    state.mapping = [...state.inspected.mapping];
+    state.headerlessStatus = null;
+    return;
+  }
+  const activeKeys = getIncludedFactors().map(f => f.key);
+  const res = autoMapHeaderless(state.inspected.colCount, activeKeys, FACTOR_KEYS);
+  state.mapping = [...res.mapping];
+  state.headerlessStatus = res;
+}
+
 function openImportMapper(text, sourceLabel = 'pasted table') {
+  setStep1Source('custom', { keepTable: true });
   const panel = document.getElementById('import-mapper-panel');
   const ta = document.getElementById('paste-textarea');
   if (panel) panel.classList.remove('hidden');
@@ -1606,7 +2496,9 @@ function closeImportMapper() {
   if (ta) ta.value = '';
   if (panel) panel.classList.add('hidden');
   document.getElementById('mapper-controls')?.classList.add('hidden');
+  document.getElementById('mapper-row1-preview')?.classList.add('hidden');
   document.getElementById('mapper-preview-wrap')?.classList.add('hidden');
+  document.getElementById('mapper-validation-bar')?.classList.add('hidden');
   document.getElementById('mapper-summary')?.classList.add('hidden');
   const repBtn = document.getElementById('mapper-replace-btn');
   const appBtn = document.getElementById('mapper-append-btn');
@@ -1619,7 +2511,9 @@ function refreshMapperFromText(text, sourceLabel = 'pasted table') {
   if (!raw.trim()) {
     mapperState = null;
     document.getElementById('mapper-controls')?.classList.add('hidden');
+    document.getElementById('mapper-row1-preview')?.classList.add('hidden');
     document.getElementById('mapper-preview-wrap')?.classList.add('hidden');
+    document.getElementById('mapper-validation-bar')?.classList.add('hidden');
     document.getElementById('mapper-summary')?.classList.add('hidden');
     const repBtn = document.getElementById('mapper-replace-btn');
     const appBtn = document.getElementById('mapper-append-btn');
@@ -1637,14 +2531,20 @@ function refreshMapperFromText(text, sourceLabel = 'pasted table') {
     hasHeader: inspected.hasHeader,
     scale: inspected.suggestedScale,
     windowKey: codingWindowKey,
-    collapseReplicates: inspected.hasReplicates
+    collapseReplicates: inspected.hasReplicates,
+    autoIncludeMapped: true,
+    allowClamp: false,
+    manualMappingEdited: false,
+    headerlessStatus: null
   };
+  applyDefaultMapperColumns(mapperState);
   renderImportMapper();
 }
 
 function setMapperScale(scale) {
   if (!mapperState || (scale !== 'actual' && scale !== 'coded')) return;
   mapperState.scale = scale;
+  mapperState.allowClamp = false;
   renderImportMapper();
 }
 
@@ -1661,6 +2561,8 @@ function handleMapperRoleChange(e) {
     ));
   }
   mapperState.mapping[colIdx] = role;
+  mapperState.manualMappingEdited = true;
+  mapperState.allowClamp = false;
   renderImportMapper();
 }
 
@@ -1670,19 +2572,47 @@ function mapperCodingFactors() {
   return CODING_WINDOWS[mapperState.windowKey]?.factors ?? codingLevels;
 }
 
+function effectiveMapperMapping(mapping, autoIncludeMapped) {
+  if (autoIncludeMapped) return mapping;
+  return mapping.map(role => {
+    const f = codingLevels.find(item => item.key === role);
+    return f && f.included === false ? 'ignore' : role;
+  });
+}
+
+function mapperUnmappedDefaults(effectiveMapping) {
+  const defaults = {};
+  for (const f of codingLevels) {
+    if (f.included === false && !effectiveMapping.includes(f.key)) {
+      defaults[f.key] = f.holdValue;
+    }
+  }
+  return defaults;
+}
+
 function renderImportMapper() {
   if (!mapperState) return;
-  const { inspected, mapping, hasHeader, scale, windowKey, collapseReplicates } = mapperState;
+  const {
+    inspected, mapping, hasHeader, scale, windowKey,
+    collapseReplicates, autoIncludeMapped, allowClamp,
+    manualMappingEdited, headerlessStatus
+  } = mapperState;
+
+  const effectiveMapping = effectiveMapperMapping(mapping, autoIncludeMapped);
 
   const controls = document.getElementById('mapper-controls');
+  const row1Preview = document.getElementById('mapper-row1-preview');
   const previewWrap = document.getElementById('mapper-preview-wrap');
   const table = document.getElementById('mapper-preview-table');
+  const valBar = document.getElementById('mapper-validation-bar');
   const summary = document.getElementById('mapper-summary');
   const badge = document.getElementById('mapper-detect-badge');
   const actualBtn = document.getElementById('mapper-scale-actual');
   const codedBtn = document.getElementById('mapper-scale-coded');
   const winSel = document.getElementById('mapper-window-select');
   const hdrCheck = document.getElementById('mapper-header-check');
+  const autoIncWrap = document.getElementById('mapper-autoinclude-wrap');
+  const autoIncCheck = document.getElementById('mapper-autoinclude-check');
   const colWrap = document.getElementById('mapper-collapse-wrap');
   const colCheck = document.getElementById('mapper-collapse-check');
   const repBtn = document.getElementById('mapper-replace-btn');
@@ -1710,14 +2640,78 @@ function renderImportMapper() {
     winSel.value = windowKey;
   }
   if (hdrCheck) hdrCheck.checked = hasHeader;
-  const hasRepRole = mapping.includes('repCol');
+  const excludedMappedRoles = mapping.filter(role => {
+    const f = codingLevels.find(item => item.key === role);
+    return f && f.included === false;
+  });
+  autoIncWrap?.classList.toggle('hidden', excludedMappedRoles.length === 0);
+  if (autoIncCheck) autoIncCheck.checked = autoIncludeMapped;
+
+  const hasRepRole = effectiveMapping.includes('repCol');
   if (colWrap) colWrap.classList.toggle('hidden', !hasRepRole);
   if (colCheck) colCheck.checked = collapseReplicates;
+
+  // a.1 Row 1 verification preview strip.
+  if (row1Preview && inspected.allRows.length > 0) {
+    const row0Text = inspected.allRows[0].map(c => c || '∅').join(' | ');
+    row1Preview.innerHTML = hasHeader
+      ? `<strong>Row 1 (header):</strong> ${escHtml(row0Text)} &mdash; matched by name`
+      : `<strong>Row 1 (Run #1):</strong> ${escHtml(row0Text)} &mdash; mapped left-to-right onto active columns`;
+    row1Preview.classList.remove('hidden');
+  }
 
   const headers = hasHeader
     ? inspected.allRows[0]
     : Array.from({ length: inspected.colCount }, (_, i) => `Col ${i + 1}`);
+  const dataOffset = hasHeader ? 1 : 0;
   const previewRows = (hasHeader ? inspected.allRows.slice(1) : inspected.allRows).slice(0, 6);
+
+  const unmappedDefaults = mapperUnmappedDefaults(effectiveMapping);
+  const built = buildConfigsFromTable(inspected, {
+    mapping: effectiveMapping,
+    hasHeader,
+    scale,
+    codingFactors: mapperCodingFactors(),
+    collapseReplicates,
+    unmappedDefaults,
+    clampOutOfRange: allowClamp
+  });
+
+  const oobViolations = built.violations.filter(v => v.kind === 'out-of-range');
+  const corruptViolations = built.violations.filter(v => v.kind !== 'out-of-range');
+  const headerlessMismatch = !hasHeader && Boolean(headerlessStatus?.mismatch) && !manualMappingEdited;
+
+  // Index violations by (sourceRowIndex, colIndex) for preview highlighting.
+  const violationCellMap = new Map();
+  for (const v of built.violations) {
+    if (v.colIndex >= 0) {
+      const k = `${v.sourceRowIndex}|${v.colIndex}`;
+      const existing = violationCellMap.get(k);
+      if (!existing || (existing.kind === 'out-of-range' && v.kind !== 'out-of-range')) {
+        violationCellMap.set(k, { kind: v.kind, message: v.message });
+      }
+    }
+  }
+
+  // Generalized scale-mismatch check on active mapped columns only.
+  const mappedFactors = mapperCodingFactors().filter(f => effectiveMapping.includes(f.key));
+  let scaleMismatch = null;
+  if (mappedFactors.length > 0 && built.sourceRowIndices.length > 0) {
+    const rawMappedRows = built.sourceRowIndices.slice(0, 50).map(sIdx => {
+      const src = inspected.allRows[sIdx] ?? [];
+      return mappedFactors.map(f => {
+        const colIdx = effectiveMapping.indexOf(f.key);
+        const val = src[colIdx];
+        return val !== undefined && val !== '' && Number.isFinite(Number(val)) ? val : NaN;
+      });
+    });
+    const probe = validateDesignRows(rawMappedRows, {
+      mode: scale,
+      codingLevels: mappedFactors.map(f => ({ ...f, included: true })),
+      bounds: FACTOR_BOUNDS
+    });
+    scaleMismatch = probe.scaleMismatch;
+  }
 
   const colClass = role => {
     if (role === 'ignore') return 'col-ignored';
@@ -1727,7 +2721,7 @@ function renderImportMapper() {
 
   if (table) {
     const roleRow = mapping.map((role, idx) => `
-      <th class="${colClass(role)}">
+      <th class="${colClass(effectiveMapping[idx])}">
         <select class="mapper-role-select" data-col-index="${idx}" aria-label="Role for column ${idx + 1}">
           ${MAPPER_ROLE_OPTIONS.map(([val, lbl]) => (
             `<option value="${val}"${val === role ? ' selected' : ''}>${lbl}</option>`
@@ -1737,33 +2731,87 @@ function renderImportMapper() {
     `).join('');
 
     const headerRow = headers.map((h, idx) => (
-      `<th class="${colClass(mapping[idx])}">${escHtml(h || `Col ${idx + 1}`)}</th>`
+      `<th class="${colClass(effectiveMapping[idx])}">${escHtml(h || `Col ${idx + 1}`)}</th>`
     )).join('');
 
-    const bodyRows = previewRows.map(row => `
-      <tr>
-        ${row.map((cell, idx) => {
-          const isNum = cell !== '' && Number.isFinite(Number(cell));
-          return `<td class="${colClass(mapping[idx])}${isNum ? ' num-cell' : ''}">${escHtml(cell)}</td>`;
-        }).join('')}
-      </tr>
-    `).join('');
+    const bodyRows = previewRows.map((row, pIdx) => {
+      const srcRowIdx = pIdx + dataOffset;
+      return `
+        <tr>
+          ${row.map((cell, idx) => {
+            const isNum = cell !== '' && Number.isFinite(Number(cell));
+            const vEntry = violationCellMap.get(`${srcRowIdx}|${idx}`);
+            const isClampedCell = Boolean(vEntry && allowClamp && vEntry.kind === 'out-of-range');
+            const statusCls = vEntry ? (isClampedCell ? ' cell-clamped' : ' cell-error') : '';
+            const titleText = vEntry ? (isClampedCell ? `Will be clamped on import: ${vEntry.message}` : vEntry.message) : '';
+            const titleAttr = titleText ? ` title="${escHtml(titleText)}"` : '';
+            return `<td class="${colClass(effectiveMapping[idx])}${isNum ? ' num-cell' : ''}${statusCls}"${titleAttr}>${escHtml(cell)}</td>`;
+          }).join('')}
+        </tr>
+      `;
+    }).join('');
 
     table.innerHTML = `<thead><tr>${roleRow}</tr><tr>${headerRow}</tr></thead><tbody>${bodyRows}</tbody>`;
   }
 
-  const built = buildConfigsFromTable(inspected, {
-    mapping,
-    hasHeader,
-    scale,
-    codingFactors: mapperCodingFactors(),
-    collapseReplicates
-  });
+  // a.1 / a.2 validation banner inside the mapper.
+  if (valBar) {
+    const parts = [];
+    const actions = [];
+    let tone = '';
+
+    if (headerlessMismatch) {
+      tone = 'banner-error';
+      const exp = headerlessStatus.expectedCounts.join(' or ');
+      parts.push(`<strong>Column-count mismatch:</strong> Headerless paste has ${inspected.colCount} column${inspected.colCount === 1 ? '' : 's'}, expected ${exp}. Assign roles manually above or check <em>First row is header</em>.`);
+    }
+    if (corruptViolations.length > 0) {
+      tone = 'banner-error';
+      parts.push(`<strong>Invalid cells:</strong> ${corruptViolations.length} missing/non-numeric value${corruptViolations.length === 1 ? '' : 's'} (e.g. ${escHtml(corruptViolations[0].message)}). Fix the source data before importing.`);
+    }
+    if (oobViolations.length > 0) {
+      if (allowClamp) {
+        if (!tone) tone = 'banner-warn';
+        parts.push(`<strong>Clamp enabled:</strong> ${oobViolations.length} out-of-range cell${oobViolations.length === 1 ? '' : 's'} will be clamped to physical limits on import.`);
+        actions.push(`<button class="btn outline btn-sm" type="button" data-mapper-action="unclamp">Undo Clamp Opt-In</button>`);
+      } else {
+        tone = 'banner-error';
+        parts.push(`<strong>Out of physical range:</strong> ${oobViolations.length} cell${oobViolations.length === 1 ? '' : 's'} (e.g. ${escHtml(oobViolations[0].message)}).`);
+        if (corruptViolations.length === 0) {
+          actions.push(`<button class="btn outline btn-sm" type="button" data-mapper-action="clamp">Clamp ${oobViolations.length} cell${oobViolations.length === 1 ? '' : 's'} to physical limits</button>`);
+        }
+      }
+    }
+    if (scaleMismatch) {
+      if (!tone) tone = 'banner-warn';
+      const target = scaleMismatch.suggested;
+      parts.push(`<strong>Scale check:</strong> ${escHtml(scaleMismatch.reason)}`);
+      actions.push(`<button class="btn secondary btn-sm" type="button" data-mapper-action="switch-scale" data-target-scale="${target}">Switch to ${target === 'coded' ? 'Coded (−1 / +1)' : 'Actual Units'}</button>`);
+    }
+    if (built.duds.length > 0) {
+      if (!tone) tone = 'banner-warn';
+      parts.push(`<strong>Advisory:</strong> ${built.duds.length} run${built.duds.length === 1 ? '' : 's'} will be a 0 m dud (pull-back ≤ stop + 1.5·pin).`);
+    }
+
+    if (parts.length === 0) {
+      valBar.innerHTML = '';
+      valBar.classList.add('hidden');
+    } else {
+      valBar.className = `validation-banner ${tone || 'banner-info'}`;
+      valBar.innerHTML = `
+        <span class="banner-text">${parts.join(' ')}</span>
+        ${actions.length ? `<span class="banner-actions">${actions.join('')}</span>` : ''}
+      `;
+      valBar.classList.remove('hidden');
+    }
+  }
 
   if (summary) {
     if (built.rows.length === 0) {
       summary.className = 'mapper-summary is-error';
-      summary.textContent = 'No valid runs ready — assign at least one factor column (A–E) above.';
+      summary.textContent = headerlessMismatch
+        ? 'Column-count mismatch — map columns above before importing.'
+        : 'No valid runs ready — assign at least one active factor column (A–E) above.';
     } else {
       summary.className = 'mapper-summary';
       const parts = [`Ready: ${built.rows.length} run${built.rows.length === 1 ? '' : 's'}`];
@@ -1775,16 +2823,22 @@ function renderImportMapper() {
       }
       if (built.collapsed) parts.push(`${built.collapsed} replicate row${built.collapsed === 1 ? '' : 's'} collapsed`);
       if (built.skipped) parts.push(`${built.skipped} skipped`);
-      if (built.clamped) parts.push(`${built.clamped} clamped to physical bounds`);
+      if (built.clamped) parts.push(`${built.clamped} row${built.clamped === 1 ? '' : 's'} clamped`);
+      if (!autoIncludeMapped && excludedMappedRoles.length > 0) {
+        const heldLabels = excludedMappedRoles.map(k => codingLevels.find(f => f.key === k)?.letter ?? k).join(', ');
+        parts.push(`ignored excluded col${excludedMappedRoles.length === 1 ? '' : 's'} (${heldLabels} held constant)`);
+      }
       if (built.unmappedKeys.length > 0) {
         const centreMap = Object.fromEntries(mapperCodingFactors().map(f => [f.key, f]));
         const defaults = built.unmappedKeys.map(k => {
           const f = centreMap[k];
-          const val = scale === 'coded' && f
-            ? (f.low + f.high) / 2
-            : (inspected.isCourseCsv && (k === 'armHole' || k === 'pinElevation')
-                ? (k === 'armHole' ? 3 : 2.25)
-                : FACTOR_BOUNDS[k].default);
+          const val = Number.isFinite(unmappedDefaults[k])
+            ? unmappedDefaults[k]
+            : scale === 'coded' && f
+              ? factorStats(f).centre
+              : (inspected.isCourseCsv && (k === 'armHole' || k === 'pinElevation')
+                  ? (k === 'armHole' ? 3 : 2.25)
+                  : FACTOR_BOUNDS[k].default);
           return `${f?.letter ?? k}=${formatCompactNum(val, 2)}`;
         }).join(', ');
         parts.push(`unmapped ${defaults}`);
@@ -1793,7 +2847,10 @@ function renderImportMapper() {
     }
   }
 
-  const canApply = built.rows.length > 0;
+  const canApply = built.rows.length > 0
+    && !headerlessMismatch
+    && corruptViolations.length === 0
+    && (oobViolations.length === 0 || allowClamp);
   if (repBtn) {
     repBtn.disabled = !canApply;
     repBtn.textContent = canApply ? `Replace Table (${built.rows.length})` : 'Replace Design Table';
@@ -1806,21 +2863,98 @@ function renderImportMapper() {
 
 function commitImportMapper(mode) {
   if (!mapperState) return;
-  const { inspected, mapping, hasHeader, scale, windowKey, collapseReplicates, sourceLabel } = mapperState;
-  const built = buildConfigsFromTable(inspected, {
-    mapping,
-    hasHeader,
-    scale,
-    codingFactors: mapperCodingFactors(),
-    collapseReplicates
-  });
-  if (built.rows.length === 0) {
-    setStatus('Nothing imported - assign at least one factor column (A–E).', 'error');
+  const {
+    inspected, mapping, hasHeader, scale, windowKey,
+    collapseReplicates, autoIncludeMapped, allowClamp,
+    manualMappingEdited, headerlessStatus, sourceLabel
+  } = mapperState;
+
+  if (!hasHeader && headerlessStatus?.mismatch && !manualMappingEdited) {
+    setStatus('Resolve the column-count mismatch before importing.', 'error');
     return;
   }
 
-  if (scale === 'coded' && windowKey !== 'custom' && CODING_WINDOWS[windowKey]) {
-    setCodingWindow(windowKey);
+  const effectiveMapping = effectiveMapperMapping(mapping, autoIncludeMapped);
+  const built = buildConfigsFromTable(inspected, {
+    mapping: effectiveMapping,
+    hasHeader,
+    scale,
+    codingFactors: mapperCodingFactors(),
+    collapseReplicates,
+    unmappedDefaults: mapperUnmappedDefaults(effectiveMapping),
+    clampOutOfRange: allowClamp
+  });
+  const oobCount = built.violations.filter(v => v.kind === 'out-of-range').length;
+  const corruptCount = built.violations.length - oobCount;
+
+  if (built.rows.length === 0) {
+    setStatus('Nothing imported - assign at least one active factor column (A–E).', 'error');
+    return;
+  }
+  if (corruptCount > 0 || (oobCount > 0 && !allowClamp)) {
+    setStatus('Import blocked by invalid or out-of-range cells — fix the data or opt into clamping.', 'error');
+    return;
+  }
+
+  const prevLevels = codingLevels.map(f => ({ ...f }));
+  const prevWindowKey = codingWindowKey;
+  const switchingWindow = scale === 'coded' && windowKey !== 'custom' && Boolean(CODING_WINDOWS[windowKey]);
+  const windowChanged = switchingWindow && windowKey !== prevWindowKey;
+
+  const newlyIncludedKeys = new Set();
+  if (autoIncludeMapped) {
+    for (const f of codingLevels) {
+      if (f.included === false && effectiveMapping.includes(f.key)) {
+        newlyIncludedKeys.add(f.key);
+      }
+    }
+  }
+
+  if (switchingWindow) {
+    setCodingWindow(windowKey, { preserveIncluded: true, preserveHold: true, regenerate: false });
+  }
+
+  if (newlyIncludedKeys.size > 0) {
+    for (const f of codingLevels) {
+      if (newlyIncludedKeys.has(f.key)) f.included = true;
+    }
+  }
+
+  // Keep existing rows on the exact same coded scale when appending across coding windows.
+  if (mode === 'append' && (newlyIncludedKeys.size > 0 || (step1Mode === 'coded' && windowChanged))) {
+    const existingTrs = [...document.querySelectorAll('#config-tbody tr')];
+    for (const tr of existingTrs) {
+      codingLevels.forEach((f, idx) => {
+        const inp = tr.querySelector(INPUT_SELECTORS[f.key]);
+        if (!inp) return;
+        const prevF = prevLevels[idx];
+        if (newlyIncludedKeys.has(f.key)) {
+          inp.disabled = false;
+          inp.classList.remove('grid-input-held');
+          inp.closest('td')?.classList.remove('grid-cell-held');
+          if (step1Mode === 'coded') {
+            const coded = convertStep1Value(prevF.holdValue, f, 'actual', 'coded');
+            setCellNumericValue(inp, coded === null ? 0 : coded, 4);
+          } else {
+            setCellNumericValue(inp, prevF.holdValue, 4);
+          }
+        } else if (step1Mode === 'coded' && windowChanged && f.included !== false) {
+          const rawStr = readCellString(inp).trim();
+          const num = rawStr === '' ? NaN : Number(rawStr);
+          if (Number.isFinite(num)) {
+            const actualVal = convertStep1Value(num, prevF, 'coded', 'actual', { clampActual: false });
+            const nextCoded = convertStep1Value(actualVal, f, 'actual', 'coded');
+            setCellNumericValue(inp, nextCoded, 4);
+          }
+        }
+      });
+    }
+  }
+
+  if (newlyIncludedKeys.size > 0) {
+    renderCodingLevelsTable();
+    updateConfigTableHeaders();
+    renderDesignCatalog();
   }
 
   const ok = applyImportedConfigs(built, { mode, sourceLabel });
@@ -1834,7 +2968,7 @@ async function handleCsvFileImport(e) {
   try {
     const text = await file.text();
     openImportMapper(text, file.name);
-    setStatus(`Previewing ${file.name} — verify column mapping and units, then click Replace or Append.`, 'info');
+    setStatus(`Previewing ${file.name} — verify Row 1 header, column mapping, and limits, then click Replace or Append.`, 'info');
   } catch {
     setStatus(`Could not read ${file.name}.`, 'error');
   } finally {
@@ -1852,7 +2986,7 @@ function handleGlobalStep1Paste(e) {
 
   e.preventDefault();
   openImportMapper(pasteData, 'clipboard');
-  setStatus('Opened Column Mapper for pasted data — verify columns and click Replace or Append.', 'info');
+  setStatus('Opened Column Mapper for pasted data — verify header row and limits, then click Replace or Append.', 'info');
 }
 
 const INPUT_SELECTORS = {
@@ -1865,55 +2999,24 @@ const INPUT_SELECTORS = {
 
 function readConfigs({ silent = false } = {}) {
   const rows = [...document.querySelectorAll('#config-tbody tr')];
-  const configs = [];
-  let invalid = 0;
-  let clamped = 0;
-
-  for (const tr of rows) {
-    tr.classList.remove('row-error');
-    const raw = {};
-    const inputs = {};
-    for (const [key, sel] of Object.entries(INPUT_SELECTORS)) {
-      inputs[key] = tr.querySelector(sel);
-      raw[key] = parseFloat(inputs[key].value);
-    }
-
-    if (Object.values(raw).some(v => !Number.isFinite(v))) {
-      tr.classList.add('row-error');
-      invalid++;
-      continue;
-    }
-
-    const actualValues = step1Mode === 'coded'
-      ? decode(codingLevels.map(f => raw[f.key]), codingLevels)
-      : raw;
-
-    const config = { id: tr.dataset.id };
-    for (const f of codingLevels) {
-      const b = FACTOR_BOUNDS[f.key];
-      const value = actualValues[f.key];
-      const bounded = clamp(value, b.min, b.max);
-      if (Math.abs(bounded - value) > 1e-9) {
-        clamped++;
-        if (!silent && step1Mode === 'actual') inputs[f.key].value = String(bounded);
-      }
-      config[f.key] = bounded;
-    }
-    configs.push(config);
-  }
-
-  if (invalid) {
+  const validation = validateStep1Grid();
+  if (!validation.valid) {
     if (!silent) {
-      setStatus(`${invalid} row${invalid === 1 ? ' has' : 's have'} a missing or non-numeric value. Highlighted rows were not run.`, 'error');
+      const first = validation.errors[0]?.message ?? 'Invalid values in Step 1.';
+      setStatus(`Execution blocked: ${validation.errors.length} invalid or out-of-range cell${validation.errors.length === 1 ? '' : 's'} (${first}). Fix or click Clamp in Step 1.`, 'error');
     }
     return null;
   }
 
-  configs.clampedCount = clamped;
-  if (clamped && !silent) {
-    setStatus(`${clamped} value${clamped === 1 ? ' was' : 's were'} outside its physical range and has been clamped.`, 'warning');
-  }
-
+  const configs = validation.decodedRows.map((decoded, idx) => {
+    const config = { id: rows[idx].dataset.id };
+    for (const key of FACTOR_KEYS) {
+      const b = FACTOR_BOUNDS[key];
+      config[key] = clamp(decoded[key], b.min, b.max);
+    }
+    return config;
+  });
+  configs.clampedCount = 0;
   return configs;
 }
 
@@ -1947,106 +3050,118 @@ function runBatch() {
 
   cancelIfAnimating();
 
-  const launchBtn = document.getElementById('launch-btn');
-  launchBtn.disabled = true;
-  batchSeq++;
-  analysisCleared = false;
+  isBatchAnimating = true;
+  syncLaunchButtonState();
+  try {
+    batchSeq++;
+    analysisCleared = false;
 
-  const noiseScale = selectedNoiseScale();
-  const shots = [];
-  let duds = 0;
+    const noiseScale = selectedNoiseScale();
+    const shots = [];
+    let duds = 0;
 
-  configs.forEach((config, idx) => {
-    const launch = calculateLaunch(
-      config.pullBackAngle, config.stopAngle, config.bungeePosition,
-      config.armHole, config.pinElevation
-    );
-    if (!launch.valid) duds++;
-    const sigma = predictSigma(config, noiseScale);
+    configs.forEach((config, idx) => {
+      const launch = calculateLaunch(
+        config.pullBackAngle, config.stopAngle, config.bungeePosition,
+        config.armHole, config.pinElevation
+      );
+      if (!launch.valid) duds++;
+      const sigma = predictSigma(config, noiseScale);
 
-    for (let rep = 1; rep <= replicates; rep++) {
-      // Always draw, even for a dud, to keep seeded data sets reproducible.
-      const sim = simulateShot(config, rng, noiseScale);
-      const distance = sim.distance;
-      const shotLaunch = launch.valid ? launch : (sim.launch?.valid ? sim.launch : launch);
+      for (let rep = 1; rep <= replicates; rep++) {
+        // Always draw, even for a dud, to keep seeded data sets reproducible.
+        const sim = simulateShot(config, rng, noiseScale);
+        const distance = sim.distance;
+        const shotLaunch = launch.valid ? launch : (sim.launch?.valid ? sim.launch : launch);
 
-      shots.push({
-        batch: batchSeq,
-        rep,
-        config,
-        launch: shotLaunch,
-        sigma,
-        noiseScale,
-        distance,
-        color: RUN_COLORS[idx % RUN_COLORS.length]
-      });
+        shots.push({
+          batch: batchSeq,
+          rep,
+          config,
+          launch: shotLaunch,
+          sigma,
+          noiseScale,
+          distance,
+          color: RUN_COLORS[idx % RUN_COLORS.length]
+        });
+      }
+    });
+
+    if (collectedShots.length === 0) {
+      executedDesignMeta = loadedDesignMeta ? { ...loadedDesignMeta } : null;
+    } else if (JSON.stringify(loadedDesignMeta) !== JSON.stringify(executedDesignMeta)) {
+      executedDesignMeta = null;
     }
-  });
+    collectedShots.push(...shots);
+    const frag = document.createDocumentFragment();
+    shots.forEach(shot => frag.appendChild(createResultRow(shot)));
+    document.getElementById('results-tbody').appendChild(frag);
 
-  if (collectedShots.length === 0) {
-    executedDesignMeta = loadedDesignMeta ? { ...loadedDesignMeta } : null;
-  } else if (JSON.stringify(loadedDesignMeta) !== JSON.stringify(executedDesignMeta)) {
-    executedDesignMeta = null;
-  }
-  collectedShots.push(...shots);
-  const frag = document.createDocumentFragment();
-  shots.forEach(shot => frag.appendChild(createResultRow(shot)));
-  document.getElementById('results-tbody').appendChild(frag);
+    updateResultsCount();
+    refreshSummary();
+    if (!document.getElementById('step-3')?.classList.contains('collapsed')) {
+      refreshAnalysis();
+    }
+    updateStepSummaries();
 
-  updateResultsCount();
-  refreshSummary();
-  if (!document.getElementById('step-3')?.classList.contains('collapsed')) {
-    refreshAnalysis();
-  }
-  updateStepSummaries();
+    const clampNote = configs.clampedCount > 0
+      ? ` ${configs.clampedCount} out-of-range value${configs.clampedCount === 1 ? ' was' : 's were'} clamped.`
+      : '';
+    const seedNote = activeSeed === null ? '' : ` Seed ${activeSeed}.`;
+    const noiseNote = noiseScale === DEFAULT_NOISE_SCALE
+      ? ''
+      : noiseScale === 0
+        ? ' Noise is off, so every replicate is identical.'
+        : ` Noise ${noiseScale}x.`;
+    const message = duds
+      ? `Fired ${shots.length} shot${shots.length === 1 ? '' : 's'}. ${duds} configuration${duds === 1 ? '' : 's'} did not launch - check that pull-back clears the effective stop angle.${clampNote}${seedNote}${noiseNote}`
+      : `Fired ${shots.length} shot${shots.length === 1 ? '' : 's'} across ${configs.length} configuration${configs.length === 1 ? '' : 's'}.${clampNote}${seedNote}${noiseNote}`;
+    setStatus(message, duds ? 'error' : (configs.clampedCount > 0 ? 'warning' : 'success'));
 
-  const clampNote = configs.clampedCount > 0
-    ? ` ${configs.clampedCount} out-of-range value${configs.clampedCount === 1 ? ' was' : 's were'} clamped.`
-    : '';
-  const seedNote = activeSeed === null ? '' : ` Seed ${activeSeed}.`;
-  const noiseNote = noiseScale === DEFAULT_NOISE_SCALE
-    ? ''
-    : noiseScale === 0
-      ? ' Noise is off, so every replicate is identical.'
-      : ` Noise ${noiseScale}x.`;
-  const message = duds
-    ? `Fired ${shots.length} shot${shots.length === 1 ? '' : 's'}. ${duds} configuration${duds === 1 ? '' : 's'} did not launch - check that pull-back clears the effective stop angle.${clampNote}${seedNote}${noiseNote}`
-    : `Fired ${shots.length} shot${shots.length === 1 ? '' : 's'} across ${configs.length} configuration${configs.length === 1 ? '' : 's'}.${clampNote}${seedNote}${noiseNote}`;
-  setStatus(message, duds ? 'error' : (configs.clampedCount > 0 ? 'warning' : 'success'));
-
-  const skipAnim = Boolean(document.getElementById('skip-anim-input')?.checked);
-  const live = shots.filter(s => s.distance > 0);
-  const animated = pickAnimatedShots(live);
-  const allDists = shots.map(s => s.distance);
-  const summary = {
-    meanDist: allDists.length ? allDists.reduce((a, b) => a + b, 0) / allDists.length : 0,
-    minDist: allDists.length ? Math.min(...allDists) : 0,
-    maxDist: allDists.length ? Math.max(...allDists) : 0,
-    dudCount: shots.length - live.length
-  };
-  if (animated.length === 0) {
-    studio?.cancelAnimations();
-    studio?.clearBatch();
-    launchBtn.disabled = false;
-  } else if (skipAnim) {
-    studio?.showBatch(animated, {
-      targetM: selectedTarget(),
-      totalShots: shots.length,
-      configCount: configs.length,
-      summary
-    });
-    launchBtn.disabled = false;
-  } else if (studio) {
-    ensureStudioVisible({ scroll: true });
-    studio.animateBatch(animated, {
-      targetM: selectedTarget(),
-      totalShots: shots.length,
-      configCount: configs.length,
-      summary,
-      onComplete: () => { launchBtn.disabled = false; }
-    });
-  } else {
-    launchBtn.disabled = false;
+    const skipAnim = Boolean(document.getElementById('skip-anim-input')?.checked);
+    const live = shots.filter(s => s.distance > 0);
+    const animated = pickAnimatedShots(live);
+    const allDists = shots.map(s => s.distance);
+    const summary = {
+      meanDist: allDists.length ? allDists.reduce((a, b) => a + b, 0) / allDists.length : 0,
+      minDist: allDists.length ? Math.min(...allDists) : 0,
+      maxDist: allDists.length ? Math.max(...allDists) : 0,
+      dudCount: shots.length - live.length
+    };
+    if (animated.length === 0) {
+      studio?.cancelAnimations();
+      studio?.clearBatch();
+      isBatchAnimating = false;
+      syncLaunchButtonState();
+    } else if (skipAnim) {
+      studio?.showBatch(animated, {
+        targetM: selectedTarget(),
+        totalShots: shots.length,
+        configCount: configs.length,
+        summary
+      });
+      isBatchAnimating = false;
+      syncLaunchButtonState();
+    } else if (studio) {
+      ensureStudioVisible({ scroll: true });
+      studio.animateBatch(animated, {
+        targetM: selectedTarget(),
+        totalShots: shots.length,
+        configCount: configs.length,
+        summary,
+        onComplete: () => {
+          isBatchAnimating = false;
+          syncLaunchButtonState();
+        }
+      });
+    } else {
+      isBatchAnimating = false;
+      syncLaunchButtonState();
+    }
+  } catch (err) {
+    isBatchAnimating = false;
+    syncLaunchButtonState();
+    throw err;
   }
 }
 

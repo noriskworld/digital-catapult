@@ -44,7 +44,7 @@ Students can therefore either generate their own data or use
 `course/data/*.csv`; both routes give the numbers in this key.
 
 **Distributing the simulator.** Students do not need Node. Hand out
-`standalone/digital-catapult.html` — one ~224 kB file that runs from a
+`standalone/digital-catapult.html` — one ~260 kB file that runs from a
 double-click, a network share or any static host, offline, with no install
 rights. See [DEPLOYMENT.md](../DEPLOYMENT.md) for SharePoint and Confluence
 specifics and for the answers a security review will want. Build a fresh copy
@@ -58,19 +58,21 @@ burst) that also animates Step 2 DOE batch runs (with *× Exit Batch View*).
 Below it, the simulator organizes labs top-down as `1. Design → 2. Execute →
 3. Analyse → 4. Optimise → 5. Confirm` (with *Expand / Collapse*, *Expand All*,
 per-step *Clear*, *↺ Clean Slate*, and in-memory **Dark / Light / Schneider
-`#009E4D`** themes). Step 1 starts with a full-width editable **DOE Low (−1) /
-High (+1) vs. Physical Range** table, a spreadsheet-style grid with **Actual /
-Coded (−1 / +1)** toggle, *Runs* + *Set Runs*, *Load DOE design* (auto-loads on
-selection beside *Load*), and a **Column-Mapping Import Preview** for Minitab,
-JMP, Excel, and CSV data (handling out-of-order columns, metadata, coded units,
-and replicate collapsing). Step 2 provides the continuous `0–1` **Random
-Effects** slider (plus `2x–5x` presets for Lab 6), *Instant* mode, and CSV
-exports including `A_coded–E_coded`. Steps 3–5 run analysis, multi-target
-optimisation, and isolated confirmation completely offline — Step 3 preserves
-per-run Box-Behnken centre SDs when fitting `ln(s)`, matching `doe/run-study.mjs`
-and external tools (`R² = 0.8318` on 15 runs, 8 residual df, `ln(s)` effect
-`C = 0.723`, `B` significant at `p = 0.031`, optimal robust setting
-`C = -1.000`).
+`#009E4D`** themes). Step 1 starts with an editable **Factors & DOE Levels**
+table featuring *Include* checkboxes (unchecked factors hold a constant physical
+value) and a **`CCD-Ready (Headroom)`** window preset, plus an **Actual / Coded
+(−1 / +1)** toggle. Below it, **Design source** separates **(A) Custom DOE**
+(`Runs 1–256` on `change`/`Enter` with inline shrink confirm, CSV, and
+Paste/Map with `a.1` header verification and `a.2` strict validation / opt-in
+*Clamp*) from **(B) Standard DOE Generator** (dynamic `k = 2..5` designs with no
+*Load* button, inline *Centre pts*, and *CCD α* feasibility feedback). Step 2
+provides the continuous `0–1` **Random Effects** slider (plus `2x–5x` presets
+for Lab 6), *Instant* mode, and CSV exports including `A_coded–E_coded`. Steps
+3–5 run analysis, multi-target optimisation, and isolated confirmation
+completely offline — Step 3 preserves per-run Box-Behnken centre SDs when
+fitting `ln(s)`, matching `doe/run-study.mjs` and external tools (`R² = 0.8318`
+on 15 runs, 8 residual df, `ln(s)` effect `C = 0.723`, `B` significant at
+`p = 0.031`, optimal robust setting `C = -1.000`).
 
 **Regenerating everything:**
 
@@ -80,13 +82,13 @@ node doe/run-study.mjs --write       # prints the full study, rewrites course/da
 node doe/run-study.mjs --target=14   # any other target distance
 node doe/run-study.mjs --noise=3     # the same study on a badly behaved machine
 npm run power                        # power tables for Lab 6
-npm test                             # 87 tests across physics, DOE, CSV/mapper, studio, and build checks
+npm test                             # 97 tests across physics, DOE, io/tabular, CSV/mapper, studio, and build checks
 ```
 
 **A caution worth passing on.** If a student edits the configuration table by
-hand rather than using *Load DOE design*, the run order changes and so do the
-random draws. Their conclusions will match; their third decimal will not. This
-is a good thing to let happen once, then discuss.
+hand rather than using *(B) Standard DOE Generator*, the run order changes and
+so do the random draws. Their conclusions will match; their third decimal will
+not. This is a good thing to let happen once, then discuss.
 
 ---
 
@@ -673,10 +675,11 @@ prediction suspiciously exactly.
 
 | File | Purpose |
 |---|---|
-| `doe/designs.js` | Design generators: full and fractional factorials, alias structure, Box-Behnken, centre points, randomisation, coding |
+| `io/tabular.js` | Pure zero-DOE coding windows (`CODING_WINDOWS`, incl. `ccdReady`), Minitab/Excel/CSV inspection (`inspectTabularText`, `autoMapHeaderless`), strict validator (`validateDesignRows`), and `buildConfigsFromTable` / `parseConfigCsv` |
+| `doe/designs.js` | Design generators: full and fractional factorials, alias structure, Box-Behnken, central composite (`centralComposite`, `augmentWithCcd`, `rotatableAlpha`, `maxFeasibleAlpha`, `checkAlphaFeasibility`), centre points, randomisation, coding |
 | `doe/analysis.js` | OLS fitting, ANOVA with exact *F* *p*-values, lack of fit, curvature test, target optimiser |
 | `doe/catapult-doe.js` | Factor definitions, both windows, design execution, confirmation runs, CSV export |
-| `doe/browser-analysis.js` | Browser-safe coding windows (`CODING_WINDOWS`), Minitab/Excel/CSV inspection & column mapping (`inspectTabularText`, `buildConfigsFromTable`, `parseConfigCsv`), summary stats, in-app analysis, multi-target optimisation, and isolated confirmation |
+| `doe/browser-analysis.js` | Browser-safe orchestrator (re-exporting `io/tabular.js`), summary stats, in-app analysis, multi-target optimisation, and isolated confirmation |
 | `doe/run-study.mjs` | Runs all three phases and prints this answer key (`--noise=` to change the machine, `--target=` the goal) |
 | `doe/power-study.mjs` | Repeats each design many times and reports detection rates (`npm run power`) |
 

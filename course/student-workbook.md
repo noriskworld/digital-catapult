@@ -26,7 +26,7 @@ is the point of the whole course.
 
 The app opens with the standalone, collapsible **Interactive Catapult Studio** at the top — drag handles `A–E`, run the *Demo Tour*, toggle *0.5× Slow-Mo*, or click *Fire Test Shot* (with 10× tape loupe and live `Ŷ ± 2σ` bell curve) — shared by both exploration and Step 2 DOE batch runs. Below it, the workflow flows top-down through five collapsible steps — click any pill in the sticky bar, use each step's *Expand / Collapse* and *Clear* buttons (clearing data/results without removing the step), *Expand All / Collapse All* to view everything at once, or *↺ Clean Slate* to reset back to Step 1. You can also switch between **Dark**, **Light**, and **Schneider** (`#009E4D`) themes in the header (in-memory only, zero browser storage).
 
-1. **Design** — customize **DOE Low (−1) / High (+1)** levels inside fixed physical limits (and click any row's sweep button to animate on the top-level Studio), switch the spreadsheet grid between **Actual (Uncoded)** and **Coded (−1 / +1)** mode, adjust row count (`Runs` + `Set Runs` or `+ Add`), load a built-in design from *Load DOE design* (auto-loads on selection, with *Load* right beside it to reload), or import/paste Minitab, JMP, Excel, or CSV data through the **Column-Mapping Import Preview** (any column order, metadata ignored, coded values auto-detected).
+1. **Design** — toggle **Include** checkboxes per factor (unchecked factors hold a constant physical value), customize **DOE Low (−1) / High (+1)** levels inside fixed physical limits (including the *CCD-Ready* headroom preset), switch the spreadsheet grid between **Actual (Uncoded)** and **Coded (−1 / +1)** mode, and choose **(A) Custom DOE** (`Runs 1–256` applied with Enter/blur, CSV, or Paste/Map with Row 1 header verification & strict validation) or **(B) Standard DOE Generator** (instant load, inline *Centre pts*, and *CCD α* feasibility feedback).
 2. **Execute** — set *Replicates*, *Seed*, *Random Effects* (`0–1` slider/number or `2x–5x` presets), optional *Target (m)*, and toggle *Instant* for fast sweeps. Batch runs animate directly on the shared top-level **Catapult Studio** (with *× Exit Batch View* to return to interactive mode). Inspect *Raw Shots* or the *Config Summary* tab, or *Export CSV* (includes `A_coded–E_coded` alongside actual settings).
 3. **Analyse** — live Pareto bars, ANOVA / Lenth PSE tables, alias structure, curvature, lack-of-fit diagnostics, and `ln(s)` variation models.
 4. **Optimise** — optimise **one or more targets** (one row per target) for
@@ -155,7 +155,7 @@ fires live **`−1` vs. `+1` comparison shots** on the catapult above.
 Before designing anything, find out how much of what you see is real.
 
 **Setup.** In Step 1 (*Design*), click *Clear* (or *↺ Clean Slate* in the top
-bar), set *Runs* to **1** and click *Set Runs*, then enter A=160, B=105, C=3,
+bar), set *Runs* to **1** (press Enter or leave the field), then enter A=160, B=105, C=3,
 D=3, E=2.25. Switch to Step 2 (*Execute*): Replicates **20**, seed **500**.
 
 1. Fire. Export the results (or inspect Step 2's *Config Summary* tab).
@@ -189,7 +189,7 @@ spend **8**.
 **The design.** A 2<sup>5−2</sup> fractional factorial, built with the
 generators **D = AB** and **E = AC**.
 
-**Setup.** *Load DOE design* → *Screening — 2^(5-2) resolution III (8 runs)*.
+**Setup.** Switch to *(B) Standard DOE Generator* → *Screening — 2^(5-2) resolution III (8 + CP runs)*.
 Replicates **3**, seed **1001**. Fire. Export.
 
 This design uses these low/high settings:
@@ -265,8 +265,7 @@ The screening design ranked the factors but confounded every one of them with
 an interaction. Now spend 16 runs to separate them, plus 4 centre points to ask
 a question a two-level design cannot answer on its own.
 
-**Setup.** *Load DOE design* → *2^(5-1) resolution V + 4 centre points (20
-runs)*. Replicates **3**, seed **2002**. Fire. Export.
+**Setup.** Switch to *(B) Standard DOE Generator* → *De-alias — 2^(5-1) resolution V (16 + CP runs)*, then set *Centre pts* to **4** (20 runs total). Replicates **3**, seed **2002**. Fire. Export.
 
 The generator is **E = ABCD**, so the defining relation is **I = ABCDE**.
 
@@ -345,8 +344,7 @@ levels per factor and never visits a corner of the cube — so it never asks for
 a combination that pushes **all three** factors to their extremes at once
 (`(±1, ±1, ±1)` cube corners).
 
-**Setup.** *Load DOE design* → *Response surface — Box-Behnken, 3 factors (15
-runs)*. Replicates **15**, seed **3003**. Fire (225 shots). Export (or open
+**Setup.** Uncheck *Include* for **D** and **E**, switch to *(B) Standard DOE Generator* → *Response surface — Box-Behnken 3F (12 + CP runs)*, and click *Apply RSM Window* (15 runs total). Replicates **15**, seed **3003**. Fire (225 shots). Export (or open
 Step 3 *Analyse* and Step 4 *Optimise* to check the fitted models in-app).
 
 The window has been re-centred and re-scaled around the region of interest:
@@ -519,7 +517,7 @@ Lab 6 sweeps.)*
 
 ### 6.1 The same experiment, four machines
 
-**Setup.** *Load DOE design* → *De-alias — 2^(5-1) resolution V (16 runs)*.
+**Setup.** Switch to *(B) Standard DOE Generator* → *De-alias — 2^(5-1) resolution V (16 + CP runs)*.
 Replicates **2**, seed **6001**.
 
 Run the same design four times, changing only the *Random Effects* (Noise)

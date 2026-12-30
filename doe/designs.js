@@ -262,6 +262,262 @@ export function boxBehnken(k, centrePoints = k >= 5 ? 6 : 3) {
 }
 
 /**
+ * Rotatable axial distance alpha = n_f^(1/4) for a central composite design.
+ * For k = 5 with halfFraction = true (2^(5-1) Res V cube), n_f = 16 -> alpha = 2.
+ *
+ * @param {number} k - 2 to 5 factors
+ * @param {{halfFraction?: boolean}} [options]
+ * @returns {number}
+ */
+export function rotatableAlpha(k, { halfFraction = (k === 5) } = {}) {
+  if (!Number.isInteger(k) || k < 2 || k > 5) {
+    throw new Error('Central composite design is supported here for 2 to 5 factors');
+  }
+  const nFactorial = k === 5 && halfFraction ? 16 : 2 ** k;
+  return nFactorial ** 0.25;
+}
+
+/**
+ * Central composite design (CCD): two-level cube points, axial star points at
+ * ±alpha along each axis, and replicated centre runs.
+ *
+ * Supports:
+ *   - `'face'` / `'ccf'` (default): alpha = 1.0, cube at ±1
+ *   - `'rotatable'` / `'ccc'`: alpha = n_f^(1/4), cube at ±1
+ *   - `'inscribed'` / `'cci'`: axial at ±1, cube shrunk to ±1/n_f^(1/4)
+ *   - explicit positive numeric `alpha`: cube at ±1, axial at ±alpha
+ *
+ * When `blocked: true`, returns `{ rows, blocks, alphaValue, cubeScale, nFactorial }`
+ * with Block 1 = cube + cube centres and Block 2 = axial + axial centres.
+ *
+ * @param {number} k - 2 to 5 factors
+ * @param {object} [options]
+ * @returns {number[][] | {rows: number[][], blocks: number[], alphaValue: number, cubeScale: number, nFactorial: number}}
+ */
+export function centralComposite(k, {
+  alpha = 'face',
+  centrePoints,
+  centreCube,
+  centreAxial,
+  halfFraction = (k === 5),
+  blocked = false
+} = {}) {
+  if (!Number.isInteger(k) || k < 2 || k > 5) {
+    throw new Error('Central composite design is supported here for 2 to 5 factors');
+  }
+
+  const cubeBase = k === 5 && halfFraction
+    ? fractionalFactorial2(5, ['E=ABCD'])
+    : fullFactorial2(k);
+  const nFactorial = cubeBase.length;
+  const alphaRot = nFactorial ** 0.25;
+
+  let cubeScale = 1;
+  let axialDist = 1;
+  if (typeof alpha === 'number') {
+    if (!Number.isFinite(alpha) || alpha <= 0) {
+      throw new Error(`Invalid CCD alpha: ${alpha} (must be a positive number)`);
+    }
+    axialDist = alpha;
+  } else if (alpha === 'face' || alpha === 'ccf') {
+    cubeScale = 1;
+    axialDist = 1;
+  } else if (alpha === 'rotatable' || alpha === 'ccc') {
+    cubeScale = 1;
+    axialDist = alphaRot;
+  } else if (alpha === 'inscribed' || alpha === 'cci') {
+    cubeScale = 1 / alphaRot;
+    axialDist = 1;
+  } else {
+    throw new Error(`Unknown CCD alpha mode "${alpha}"`);
+  }
+
+  let nCubeCp;
+  let nAxialCp;
+  if (centreCube === undefined && centreAxial === undefined) {
+    if (centrePoints !== undefined) {
+      const cp = Math.max(0, Math.floor(centrePoints));
+      if (blocked) {
+        nCubeCp = Math.floor(cp / 2);
+        nAxialCp = cp - nCubeCp;
+      } else {
+        nCubeCp = 0;
+        nAxialCp = cp;
+      }
+    } else {
+      nCubeCp = blocked ? 2 : 0;
+      nAxialCp = blocked ? 2 : 3;
+    }
+  } else {
+    nCubeCp = Math.max(0, Math.floor(centreCube ?? 0));
+    nAxialCp = Math.max(0, Math.floor(centreAxial ?? 0));
+  }
+
+  const cube = cubeBase.map(row => row.map(v => v * cubeScale));
+  const cubeCentres = Array.from({ length: nCubeCp }, () => new Array(k).fill(0));
+  const axial = [];
+  for (let i = 0; i < k; i++) {
+    const low = new Array(k).fill(0);
+    const high = new Array(k).fill(0);
+    low[i] = -axialDist;
+    high[i] = axialDist;
+    axial.push(low, high);
+  }
+  const axialCentres = Array.from({ length: nAxialCp }, () => new Array(k).fill(0));
+
+  const rows = [...cube, ...cubeCentres, ...axial, ...axialCentres];
+  if (!blocked) return rows;
+
+  const blocks = [
+    ...new Array(cube.length + cubeCentres.length).fill(1),
+    ...new Array(axial.length + axialCentres.length).fill(2)
+  ];
+  return { rows, blocks, alphaValue: axialDist, cubeScale, nFactorial };
+}
+
+/**
+ * Generates Block 2 axial star + centre rows to augment an existing unit-cube
+ * factorial design into a central composite design.
+ *
+ * Inscribed (CCI) is rejected because shrinking an already-run unit cube is
+ * impossible without discarding Block 1 runs.
+ *
+ * @param {number[][]} cubeRows - coded rows from Block 1
+ * @param {{alpha?: 'face'|'ccf'|'rotatable'|'ccc'|number, centreAxial?: number}} [options]
+ * @returns {number[][]}
+ */
+export function augmentWithCcd(cubeRows, { alpha = 'face', centreAxial = 2 } = {}) {
+  if (!Array.isArray(cubeRows) || cubeRows.length === 0 || !Array.isArray(cubeRows[0]) || cubeRows[0].length < 2) {
+    throw new Error('Cannot augment an empty or <2-factor factorial design');
+  }
+  if (alpha === 'inscribed' || alpha === 'cci') {
+    throw new Error('Inscribed (CCI) cannot augment an existing unit cube — start a fresh CCI round instead.');
+  }
+
+  const k = cubeRows[0].length;
+  let nFactorial = 0;
+  for (let r = 0; r < cubeRows.length; r++) {
+    const row = cubeRows[r];
+    if (!Array.isArray(row) || row.length !== k) {
+      throw new Error(`Ragged Block 1 design matrix at row ${r + 1} (expected ${k} columns).`);
+    }
+    if (!row.every(Number.isFinite)) {
+      throw new Error(`Non-numeric value in Block 1 row ${r + 1}.`);
+    }
+    const isCentre = row.every(v => Math.abs(v) < 1e-9);
+    const isUnitCorner = row.every(v => Math.abs(Math.abs(v) - 1) < 1e-6);
+    if (!isCentre && !isUnitCorner) {
+      throw new Error(
+        `Block 1 row ${r + 1} is not a unit-cube corner (±1) or centre (0) — inscribed or non-standard designs cannot be augmented with CCD axial runs.`
+      );
+    }
+    if (isUnitCorner) nFactorial++;
+  }
+  if (nFactorial < 2) {
+    throw new Error('Block 1 design must contain at least 2 unit-cube corner rows (±1) to augment.');
+  }
+
+  let axialDist;
+  if (typeof alpha === 'number') {
+    if (!Number.isFinite(alpha) || alpha <= 0) {
+      throw new Error(`Invalid CCD alpha: ${alpha} (must be a positive number)`);
+    }
+    axialDist = alpha;
+  } else if (alpha === 'face' || alpha === 'ccf') {
+    axialDist = 1;
+  } else if (alpha === 'rotatable' || alpha === 'ccc') {
+    axialDist = nFactorial ** 0.25;
+  } else {
+    throw new Error(`Unknown CCD alpha mode "${alpha}"`);
+  }
+
+  const axial = [];
+  for (let i = 0; i < k; i++) {
+    const low = new Array(k).fill(0);
+    const high = new Array(k).fill(0);
+    low[i] = -axialDist;
+    high[i] = axialDist;
+    axial.push(low, high);
+  }
+  const nCp = Math.max(0, Math.floor(centreAxial));
+  const centres = Array.from({ length: nCp }, () => new Array(k).fill(0));
+  return [...axial, ...centres];
+}
+
+/**
+ * Computes the largest symmetric axial distance alpha that keeps every active
+ * factor's ±alpha star points inside its physical bounds. Floored to 3 decimal
+ * places so applying the returned value never overshoots via rounding.
+ *
+ * @param {Array<{key: string, low: number, high: number}>} factors
+ * @param {Record<string, {min: number, max: number}>} bounds
+ * @returns {number}
+ */
+export function maxFeasibleAlpha(factors, bounds) {
+  if (!Array.isArray(factors) || factors.length === 0) return 0;
+  let minRatio = Infinity;
+  let foundValid = false;
+  for (const f of factors) {
+    const b = bounds[f.key];
+    if (!b) continue;
+    const centre = (f.low + f.high) / 2;
+    const halfRange = (f.high - f.low) / 2;
+    if (halfRange <= 0) continue;
+    foundValid = true;
+    const ratio = Math.min(centre - b.min, b.max - centre) / halfRange;
+    minRatio = Math.min(minRatio, ratio);
+  }
+  if (!foundValid || !Number.isFinite(minRatio)) return 0;
+  return Math.max(0, Math.floor((minRatio + 1e-12) * 1000) / 1000);
+}
+
+/**
+ * Checks whether axial star points at ±alpha keep all supplied factors inside
+ * their physical bounds, reporting exact per-factor overshoots.
+ *
+ * @param {Array<{letter?: string, name?: string, key: string, unit?: string, low: number, high: number}>} factors
+ * @param {number} alpha
+ * @param {Record<string, {min: number, max: number}>} bounds
+ * @returns {{feasible: boolean, alpha: number, maxAlpha: number, overshoots: Array<object>}}
+ */
+export function checkAlphaFeasibility(factors, alpha, bounds) {
+  if (!Number.isFinite(alpha) || alpha <= 0) {
+    throw new Error(`Invalid CCD alpha: ${alpha} (must be a positive number)`);
+  }
+  const overshoots = [];
+  for (const f of factors ?? []) {
+    const b = bounds[f.key];
+    if (!b) continue;
+    const centre = (f.low + f.high) / 2;
+    const halfRange = (f.high - f.low) / 2;
+    const lowActual = centre - alpha * halfRange;
+    const highActual = centre + alpha * halfRange;
+    const overLow = lowActual < b.min - 1e-9;
+    const overHigh = highActual > b.max + 1e-9;
+    if (overLow || overHigh) {
+      overshoots.push({
+        letter: f.letter ?? f.key,
+        name: f.name ?? f.key,
+        key: f.key,
+        unit: f.unit ?? '',
+        lowActual,
+        highActual,
+        min: b.min,
+        max: b.max,
+        overLow,
+        overHigh
+      });
+    }
+  }
+  return {
+    feasible: overshoots.length === 0,
+    alpha,
+    maxAlpha: maxFeasibleAlpha(factors, bounds),
+    overshoots
+  };
+}
+
+/**
  * Appends replicated centre points to a two-level design, which is how you test
  * for curvature without committing to a full response-surface design.
  *

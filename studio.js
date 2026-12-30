@@ -176,7 +176,11 @@ export class CatapultStudio {
     for (const key of Object.keys(FACTOR_BOUNDS)) {
       const f = levels.find(item => item.key === key);
       const b = FACTOR_BOUNDS[key];
-      s[key] = f ? clamp((f.low + f.high) / 2, b.min, b.max) : b.default;
+      if (f && f.included === false && Number.isFinite(f.holdValue)) {
+        s[key] = clamp(f.holdValue, b.min, b.max);
+      } else {
+        s[key] = f ? clamp((f.low + f.high) / 2, b.min, b.max) : b.default;
+      }
     }
     return s;
   }

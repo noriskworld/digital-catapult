@@ -918,15 +918,7 @@ footer {
   color: var(--warning-text);
 }
 
-/* DOE design loader */
-.design-loader-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  flex-wrap: nowrap;
-  max-width: 100%;
-}
-
+/* DOE design selector */
 .design-field {
   display: inline-flex;
   align-items: center;
@@ -952,10 +944,6 @@ footer {
 }
 
 @media (max-width: 768px) {
-  .design-loader-group {
-    flex-wrap: wrap;
-  }
-
   .design-field {
     flex-wrap: wrap;
   }
@@ -2141,4 +2129,214 @@ footer {
   color: var(--noise-off-text);
 }
 
+/* Phase 1: Include/Hold factor controls, Custom vs Standard DOE, a.1/a.2 validation */
+.level-inc-hdr,
+.level-inc-cell {
+  text-align: center;
+  width: 60px;
+}
 
+.level-inc-cell input[type="checkbox"] {
+  accent-color: var(--accent-color);
+  width: 1rem;
+  height: 1rem;
+  cursor: pointer;
+}
+
+#coding-levels-table tbody tr.is-excluded {
+  background-color: var(--surface-alt);
+  opacity: 0.78;
+}
+
+#coding-levels-table tbody tr.is-excluded .level-factor-cell {
+  color: var(--text-secondary);
+}
+
+.held-track-label {
+  display: inline-block;
+  font-size: 0.74rem;
+  font-style: italic;
+  color: var(--text-muted);
+}
+
+.level-dash {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.level-input:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.hold-input {
+  border-color: var(--accent-soft-border);
+  background: var(--surface-color);
+}
+
+.design-source-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--surface-alt);
+}
+
+.design-source-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.mode-b-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 10px;
+  border: 1px solid var(--accent-soft-border);
+  background: var(--surface-alt);
+}
+
+.mode-b-factors-chip {
+  font-size: 0.8rem;
+  color: var(--text-body);
+  padding: 0.3rem 0.65rem;
+  border-radius: 6px;
+  background: var(--surface-color);
+  border: 1px solid var(--border-color);
+}
+
+.mode-b-factors-chip.is-warn {
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+  color: var(--warning-text-strong);
+}
+
+.mode-b-controls {
+  gap: 0.75rem;
+}
+
+#design-cp-input {
+  width: 3.6rem;
+}
+
+#design-alpha-select {
+  max-width: 19rem;
+}
+
+.validation-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.7rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  border: 1px solid var(--border-color);
+  background: var(--surface-alt);
+  color: var(--text-body);
+}
+
+.validation-banner.banner-error {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+
+.validation-banner.banner-warn {
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+  color: var(--warning-text-strong);
+}
+
+.validation-banner.banner-info {
+  border-color: var(--accent-soft-border);
+  background: var(--accent-soft-bg);
+  color: var(--text-primary);
+}
+
+.validation-banner.banner-ok {
+  border-color: var(--success-border);
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+
+.banner-text {
+  flex: 1 1 360px;
+}
+
+.banner-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.mapper-row1-preview {
+  padding: 0.4rem 0.65rem;
+  border-radius: 6px;
+  font-size: 0.76rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background: var(--surface-color);
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.mapper-row1-preview strong {
+  color: var(--text-primary);
+  font-family: inherit;
+}
+
+.sheet-grid th.col-held {
+  opacity: 0.72;
+  font-style: italic;
+}
+
+.sheet-grid td.grid-cell-held {
+  background: var(--surface-alt);
+}
+
+.sheet-grid input.grid-input-held {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.sheet-grid td.cell-error,
+.mapper-grid td.cell-error {
+  background: var(--danger-bg) !important;
+  box-shadow: inset 0 0 0 1.5px var(--danger-color);
+}
+
+.mapper-grid td.cell-clamped {
+  background: var(--warning-bg) !important;
+  box-shadow: inset 0 0 0 1.5px var(--warning-color);
+  color: var(--warning-text-strong);
+  font-weight: 600;
+}
+
+.sheet-grid td.cell-error input.grid-input {
+  color: var(--danger-text);
+  font-weight: 600;
+}
+
+.sheet-grid tbody tr.row-dud {
+  background: var(--warning-bg);
+}
+
+.sheet-grid tbody tr.row-dud td.grid-row-num .row-num-badge {
+  background: var(--warning-bg);
+  color: var(--warning-text-strong);
+  border: 1px solid var(--warning-border);
+}
+
+#run-count-input {
+  width: 4.4rem;
+}

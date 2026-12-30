@@ -774,13 +774,6 @@ test('inspectTabularText prefers actual columns on committed Box-Behnken course 
 });
 
 test('curvatureTest and analyzeCollectedShots tolerate floating-point centre points', () => {
-  const customFactors = [
-    { letter: 'A', key: 'pullBackAngle', label: 'A', low: 150, high: 170, centre: 160, halfRange: 10 },
-    { letter: 'B', key: 'stopAngle', label: 'B', low: 95, high: 110, centre: 102.5, halfRange: 7.5 },
-    { letter: 'C', key: 'bungeePosition', label: 'C', low: 1.1, high: 1.3, centre: 1.2, halfRange: 0.1 },
-    { letter: 'D', key: 'armHole', label: 'D', low: 2, high: 4, centre: 3, halfRange: 1 },
-    { letter: 'E', key: 'pinElevation', label: 'E', low: 2, high: 2, centre: 2, halfRange: 0 }
-  ];
   const baseCoded = [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0], [0, 0], [0, 0]];
   const fpOffset = (1.1 + 1.3) / 2 - 1.2; // IEEE-754 ~2.22e-16
   assert.ok(fpOffset !== 0 && Math.abs(fpOffset) < 1e-12);
@@ -807,7 +800,7 @@ test('curvatureTest and analyzeCollectedShots tolerate floating-point centre poi
       });
     }
   }
-  const res = analyzeCollectedShots(shots, { codingFactors: customFactors, order: 'main' });
+  const res = analyzeCollectedShots(shots, { order: 'main' });
   assert.equal(res.ok, true);
   assert.ok(res.curvature, 'analyzeCollectedShots should return curvature test');
   assert.ok(res.curvature.pValue < 0.05);

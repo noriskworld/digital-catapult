@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
     <title>Digital Catapult Process Simulator</title>
   </head>
   <body>
@@ -61,7 +62,7 @@
             <div class="guide-card">
               <h3>📋 5-Step DOE Workflow</h3>
               <ol>
-                <li><strong>Design:</strong> Explore the standalone <em>Interactive Catapult Studio</em> on top (drag handles <code>A&ndash;E</code>, fire shots, inspect <code>0.5&times; Slow-Mo</code>), customize DOE <em>Low (&minus;1) / High (+1)</em> levels inside physical limits, switch between <em>Actual</em> and <em>Coded (&minus;1 / +1)</em> mode, load a built-in design directly from <em>Load DOE design</em>, or import/paste Minitab, JMP, Excel, or CSV data through the column-mapping preview.</li>
+                <li><strong>Design:</strong> Explore the standalone <em>Interactive Catapult Studio</em> on top (drag handles <code>A&ndash;E</code>, fire shots, inspect <code>0.5&times; Slow-Mo</code>). Check/uncheck <em>Include</em> per factor (unchecked factors hold a constant value), adjust DOE <em>Low (&minus;1) / High (+1)</em> levels (including <em>CCD-Ready</em> headroom), toggle <em>Actual</em> vs. <em>Coded (&minus;1 / +1)</em>, and choose <strong>(A) Custom DOE</strong> (<code>Runs 1&ndash;256</code>, CSV, or Paste / Map with header verification &amp; strict validation) or <strong>(B) Standard DOE Generator</strong> (instant load with no <em>Load</em> button, inline <em>Centre pts</em>, and <em>CCD &alpha;</em> feasibility feedback).</li>
                 <li><strong>Execute:</strong> Set <em>Replicates</em>, <em>Seed</em>, <em>Random Effects (0&ndash;1)</em> / <em>Noise</em> presets, and optional <em>Target (m)</em>, then run all configurations &mdash; flights animate on the same Catapult Studio above (no duplicate arena) &mdash; and inspect raw shots or the <em>Config Summary</em>.</li>
                 <li><strong>Analyse:</strong> Inspect Pareto effect bars, ANOVA / Lenth PSE tables, alias structure, curvature, and lack-of-fit diagnostics.</li>
                 <li><strong>Optimise:</strong> Enter one or more target distances (one row per target) to find the most or least repeatable settings.</li>
@@ -162,10 +163,11 @@
           <div id="levels-panel" class="levels-panel">
             <div class="levels-card">
               <div class="pane-header">
-                <h3>DOE Levels (&minus;1 / +1) vs. Physical Range</h3>
+                <h3>Factors &amp; DOE Levels (&minus;1 / +1) vs. Physical Range</h3>
                 <select id="coding-window-select" class="analysis-select" aria-label="DOE coding window">
                   <option value="screening">Screening (Labs 1&ndash;2)</option>
                   <option value="rsm">Response Surface (Labs 3&ndash;5)</option>
+                  <option value="ccdReady">CCD-Ready (Headroom)</option>
                   <option value="full">Full Physical Range</option>
                   <option value="custom">Custom</option>
                 </select>
@@ -174,11 +176,12 @@
                 <table id="coding-levels-table">
                   <thead>
                     <tr>
+                      <th class="level-inc-hdr" title="Include factor in the DOE design (unchecked factors are held constant)">Include</th>
                       <th>Factor</th>
                       <th>Physical</th>
                       <th>DOE Window inside Physical Range</th>
                       <th>Low (&minus;1)</th>
-                      <th>Centre (0)</th>
+                      <th>Centre / Hold</th>
                       <th>High (+1)</th>
                       <th class="level-anim-hdr">Sweep</th>
                     </tr>
@@ -187,9 +190,39 @@
                 </table>
               </div>
               <p class="levels-note">
-                Physical machine limits are fixed; customize DOE Low (&minus;1) / High (+1) freely. Click any factor pill or <strong>&#9654;</strong> button to sweep it live on the Catapult Studio above, or drag handles directly on the canvas. In <em>Coded</em> mode or when loading a <em>Custom</em> DOE design, &minus;1 and +1 map to these levels.
+                Physical machine limits are fixed; customize DOE Low (&minus;1) / High (+1) freely. Uncheck <em>Include</em> to hold a factor constant at any physical value. Click any factor pill or <strong>&#9654;</strong> button to sweep it live on the Catapult Studio above.
               </p>
             </div>
+          </div>
+
+          <div class="design-source-bar">
+            <span class="design-source-label">Design source:</span>
+            <div class="mode-switcher" role="group" aria-label="Design source">
+              <button id="source-custom-btn" class="mode-btn active" type="button" aria-pressed="true">(A) Custom DOE (Manual / Paste / CSV)</button>
+              <button id="source-standard-btn" class="mode-btn" type="button" aria-pressed="false">(B) Standard DOE Generator</button>
+            </div>
+            <span id="active-design-pill" class="count-badge hidden"></span>
+          </div>
+
+          <div id="mode-b-toolbar" class="mode-b-toolbar hidden">
+            <div id="mode-b-factors-chip" class="mode-b-factors-chip"></div>
+            <div class="controls mode-b-controls">
+              <label class="design-field" for="design-select">
+                Design
+                <select id="design-select"></select>
+              </label>
+              <label class="replicates-field" id="design-cp-wrap" for="design-cp-input">
+                Centre pts
+                <input type="number" id="design-cp-input" min="0" max="6" step="1" value="0"
+                       title="Number of replicated centre points appended to the design (0–6).">
+              </label>
+              <label class="design-field hidden" id="design-alpha-wrap" for="design-alpha-select">
+                CCD &alpha;
+                <select id="design-alpha-select" class="analysis-select"></select>
+              </label>
+            </div>
+            <div id="ccd-headroom-banner" class="validation-banner hidden" role="status"></div>
+            <div id="design-window-hint" class="validation-banner banner-info hidden" role="status"></div>
           </div>
 
           <div id="import-mapper-panel" class="import-mapper-panel hidden">
@@ -207,19 +240,25 @@
               <select id="mapper-window-select" class="analysis-select hidden" aria-label="Coding window for imported coded values">
                 <option value="screening">Screening (Labs 1&ndash;2)</option>
                 <option value="rsm">Response Surface (Labs 3&ndash;5)</option>
+                <option value="ccdReady">CCD-Ready (Headroom)</option>
                 <option value="full">Full Physical Range</option>
                 <option value="custom">Current Custom Levels</option>
               </select>
               <label class="checkbox-field" for="mapper-header-check">
                 <input type="checkbox" id="mapper-header-check" checked> First row is header
               </label>
+              <label class="checkbox-field hidden" id="mapper-autoinclude-wrap" for="mapper-autoinclude-check">
+                <input type="checkbox" id="mapper-autoinclude-check" checked> Auto-include mapped factors
+              </label>
               <label class="checkbox-field" id="mapper-collapse-wrap" for="mapper-collapse-check">
                 <input type="checkbox" id="mapper-collapse-check" checked> Collapse replicates
               </label>
             </div>
+            <div id="mapper-row1-preview" class="mapper-row1-preview hidden"></div>
             <div id="mapper-preview-wrap" class="mapper-preview-wrap hidden">
               <table id="mapper-preview-table" class="sheet-grid mapper-grid"></table>
             </div>
+            <div id="mapper-validation-bar" class="validation-banner hidden" role="status"></div>
             <div id="mapper-summary" class="mapper-summary hidden"></div>
             <div class="mapper-actions">
               <button id="mapper-replace-btn" class="btn primary btn-sm" type="button" disabled>Replace Design Table</button>
@@ -227,6 +266,9 @@
               <button id="mapper-cancel-btn" class="btn outline btn-sm" type="button">Cancel</button>
             </div>
           </div>
+
+          <div id="design-validation-bar" class="validation-banner hidden" role="status" aria-live="polite"></div>
+          <div id="shrink-confirm-bar" class="validation-banner banner-warn hidden" role="alert"></div>
 
           <div class="table-container">
             <table id="config-table" class="sheet-grid">
@@ -247,35 +289,18 @@
             </table>
           </div>
           <div class="controls row-actions">
-            <div class="run-count-group">
+            <div id="mode-a-toolbar" class="run-count-group">
               <label class="replicates-field" for="run-count-input">
                 Runs
-                <input type="number" id="run-count-input" min="1" max="64" step="1" value="3"
-                       title="Choose how many runs (rows) appear in the design table (1–64).">
+                <input type="number" id="run-count-input" min="1" max="256" step="1" value="3"
+                       title="Choose how many runs (rows) appear in the design table (1–256). Apply with Enter or leaving the field.">
               </label>
-              <button id="set-runs-btn" class="btn secondary" type="button" title="Resize the table to this many runs">Set Runs</button>
               <button id="add-row-btn" class="btn outline" type="button" title="Append one configuration row">+ Add</button>
+              <input type="file" id="import-csv-input" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain" hidden>
+              <button id="import-csv-btn" class="btn outline" type="button" title="Import run configurations from a CSV or TSV file">📂 Import CSV</button>
+              <button id="paste-table-btn" class="btn outline" type="button" title="Open the import and column-mapping panel for Excel, Minitab, JMP, or CSV">📋 Paste / Map</button>
             </div>
-            <input type="file" id="import-csv-input" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain" hidden>
-            <button id="import-csv-btn" class="btn outline" type="button" title="Import run configurations from a CSV or TSV file">📂 Import CSV</button>
-            <button id="paste-table-btn" class="btn outline" type="button" title="Open the import and column-mapping panel for Excel, Minitab, JMP, or CSV">📋 Paste / Map</button>
             <button id="randomise-rows-btn" class="btn outline" type="button" title="Shuffle configuration order to guard against time-order bias">🔀 Randomise Order</button>
-            <div class="design-loader-group">
-              <label class="design-field" for="design-select">
-                Load DOE design
-                <select id="design-select">
-                  <option value="">Choose a design&hellip;</option>
-                  <option value="frac-iii">Screening &mdash; 2^(5-2) resolution III (8 runs)</option>
-                  <option value="pb-12">Screening &mdash; Plackett-Burman (12 runs)</option>
-                  <option value="frac-v">De-alias &mdash; 2^(5-1) resolution V (16 runs)</option>
-                  <option value="frac-v-cp">2^(5-1) resolution V + 4 centre points (20 runs)</option>
-                  <option value="full">Full factorial &mdash; 2^5 (32 runs)</option>
-                  <option value="full-cp">Full factorial 2^5 + 4 centre points (36 runs)</option>
-                  <option value="bbd">Response surface &mdash; Box-Behnken, 3 factors (15 runs)</option>
-                </select>
-              </label>
-              <button id="load-design-btn" class="btn secondary" type="button" title="Load (or reload) the selected DOE design">Load</button>
-            </div>
             <button class="btn primary btn-next-step" type="button" data-next="2">Next: Execute &rarr;</button>
           </div>
         </div>
