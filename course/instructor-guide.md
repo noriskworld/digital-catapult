@@ -44,22 +44,24 @@ Students can therefore either generate their own data or use
 `course/data/*.csv`; both routes give the numbers in this key.
 
 **Distributing the simulator.** Students do not need Node. Hand out
-`standalone/digital-catapult.html` — one ~220 kB file that runs from a
+`standalone/digital-catapult.html` — one ~224 kB file that runs from a
 double-click, a network share or any static host, offline, with no install
 rights. See [DEPLOYMENT.md](../DEPLOYMENT.md) for SharePoint and Confluence
 specifics and for the answers a security review will want. Build a fresh copy
 with `npm run build:standalone`.
 
-**Using the 5-step browser workflow.** The simulator organizes labs top-down as
-`1. Design → 2. Execute → 3. Analyse → 4. Optimise → 5. Confirm` (with
-*Expand / Collapse*, *Expand All*, per-step *Clear*, *↺ Clean Slate*, and
-in-memory **Dark / Light / Schneider `#009E4D`** themes). Step 1 includes a
-dedicated full-width **Interactive Catapult Studio** (draggable handles `A–E`,
+**Using the 5-step browser workflow.** Above the workflow bar sits a single
+collapsible **Interactive Catapult Studio** (draggable handles `A–E`,
 `0.5× Slow-Mo`, 5-stage launch animation with strobe trail & `v₀ @ θ` vector,
 `−1 vs +1` comparison shots, *Demo Tour*, 10× tape loupe, and 5-shot `Y`
-burst), a separate full-width editable **DOE Low (−1) / High (+1) vs. Physical
-Range** table, a spreadsheet-style grid with **Actual / Coded (−1 / +1)**
-toggle, *Runs* + *Set Runs*, and a **Column-Mapping Import Preview** for Minitab,
+burst) that also animates Step 2 DOE batch runs (with *× Exit Batch View*).
+Below it, the simulator organizes labs top-down as `1. Design → 2. Execute →
+3. Analyse → 4. Optimise → 5. Confirm` (with *Expand / Collapse*, *Expand All*,
+per-step *Clear*, *↺ Clean Slate*, and in-memory **Dark / Light / Schneider
+`#009E4D`** themes). Step 1 starts with a full-width editable **DOE Low (−1) /
+High (+1) vs. Physical Range** table, a spreadsheet-style grid with **Actual /
+Coded (−1 / +1)** toggle, *Runs* + *Set Runs*, *Load DOE design* (auto-loads on
+selection beside *Load*), and a **Column-Mapping Import Preview** for Minitab,
 JMP, Excel, and CSV data (handling out-of-order columns, metadata, coded units,
 and replicate collapsing). Step 2 provides the continuous `0–1` **Random
 Effects** slider (plus `2x–5x` presets for Lab 6), *Instant* mode, and CSV
@@ -78,7 +80,7 @@ node doe/run-study.mjs --write       # prints the full study, rewrites course/da
 node doe/run-study.mjs --target=14   # any other target distance
 node doe/run-study.mjs --noise=3     # the same study on a badly behaved machine
 npm run power                        # power tables for Lab 6
-npm test                             # 81 tests across physics, DOE, CSV/mapper, and build checks
+npm test                             # 87 tests across physics, DOE, CSV/mapper, studio, and build checks
 ```
 
 **A caution worth passing on.** If a student edits the configuration table by
@@ -160,7 +162,7 @@ they estimate each mean only to ±0.13 m but map the whole space. Experiments bu
 course; spend time here.
 
 > **Teaching note — physical limits ≠ DOE levels.** Before launching Lab 1,
-> open Step 1's *Catapult Studio* and demonstrate two extremes: (1) set
+> use the top-level *Catapult Studio* and demonstrate two extremes: (1) set
 > `A = 90°, B = 120°` to show the `0 m` dud corner caused by blindly running at
 > physical stops; (2) shrink `A` to `159–161°` (`ΔY ≈ 0.26 m`, ~`1.4σ`) and fire
 > `−1 vs +1` comparison shots to show how an overly timid window hides a real

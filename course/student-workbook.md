@@ -24,28 +24,11 @@ is the point of the whole course.
 
 ### Using the 5-step simulator
 
-The app flows top-down through five collapsible steps — click any pill in the
-sticky top bar, use each step's *Expand / Collapse* and *Clear* buttons (clearing
-data/results without removing the step), *Expand All / Collapse All* to view
-everything at once, or *↺ Clean Slate* to reset back to Step 1. You can also
-switch between **Dark**, **Light**, and **Schneider** (`#009E4D`) themes in the
-header (in-memory only, zero browser storage).
+The app opens with the standalone, collapsible **Interactive Catapult Studio** at the top — drag handles `A–E`, run the *Demo Tour*, toggle *0.5× Slow-Mo*, or click *Fire Test Shot* (with 10× tape loupe and live `Ŷ ± 2σ` bell curve) — shared by both exploration and Step 2 DOE batch runs. Below it, the workflow flows top-down through five collapsible steps — click any pill in the sticky bar, use each step's *Expand / Collapse* and *Clear* buttons (clearing data/results without removing the step), *Expand All / Collapse All* to view everything at once, or *↺ Clean Slate* to reset back to Step 1. You can also switch between **Dark**, **Light**, and **Schneider** (`#009E4D`) themes in the header (in-memory only, zero browser storage).
 
-1. **Design** — drag handles `A–E`, run the *Demo Tour*, toggle *0.5× Slow-Mo*,
-   or click *Fire Test Shot* on the full-width **Interactive Catapult Studio**
-   (with 10× tape loupe and live `Ŷ ± 2σ` bell curve), customize **DOE Low (−1)
-   / High (+1)** levels inside fixed physical limits, switch the spreadsheet
-   grid between **Actual (Uncoded)** and **Coded (−1 / +1)** mode, adjust row
-   count (`Runs` + `Set Runs` or `+ Add`), load a built-in design, or
-   import/paste Minitab, JMP, Excel, or CSV data through the **Column-Mapping
-   Import Preview** (any column order, metadata ignored, coded values
-   auto-detected).
-2. **Execute** — set *Replicates*, *Seed*, *Random Effects* (`0–1` slider/number
-   or `2x–5x` presets), optional *Target (m)*, and toggle *Instant* for fast
-   sweeps. Inspect *Raw Shots* or the *Config Summary* tab, or *Export CSV*
-   (includes `A_coded–E_coded` alongside actual settings).
-3. **Analyse** — live Pareto bars, ANOVA / Lenth PSE tables, alias structure,
-   curvature, lack-of-fit diagnostics, and `ln(s)` variation models.
+1. **Design** — customize **DOE Low (−1) / High (+1)** levels inside fixed physical limits (and click any row's sweep button to animate on the top-level Studio), switch the spreadsheet grid between **Actual (Uncoded)** and **Coded (−1 / +1)** mode, adjust row count (`Runs` + `Set Runs` or `+ Add`), load a built-in design from *Load DOE design* (auto-loads on selection, with *Load* right beside it to reload), or import/paste Minitab, JMP, Excel, or CSV data through the **Column-Mapping Import Preview** (any column order, metadata ignored, coded values auto-detected).
+2. **Execute** — set *Replicates*, *Seed*, *Random Effects* (`0–1` slider/number or `2x–5x` presets), optional *Target (m)*, and toggle *Instant* for fast sweeps. Batch runs animate directly on the shared top-level **Catapult Studio** (with *× Exit Batch View* to return to interactive mode). Inspect *Raw Shots* or the *Config Summary* tab, or *Export CSV* (includes `A_coded–E_coded` alongside actual settings).
+3. **Analyse** — live Pareto bars, ANOVA / Lenth PSE tables, alias structure, curvature, lack-of-fit diagnostics, and `ln(s)` variation models.
 4. **Optimise** — optimise **one or more targets** (one row per target) for
    most repeatable (robust) or least repeatable (fragile) settings.
 5. **Confirm** — run isolated confirmation batches (± 95% CI, observed SD/CV,

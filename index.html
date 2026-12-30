@@ -61,13 +61,54 @@
             <div class="guide-card">
               <h3>📋 5-Step DOE Workflow</h3>
               <ol>
-                <li><strong>Design:</strong> Explore the <em>Interactive Catapult Studio</em>, customize DOE <em>Low (&minus;1) / High (+1)</em> levels inside physical limits, switch between <em>Actual</em> and <em>Coded (&minus;1 / +1)</em> mode in the spreadsheet grid, or import/paste Minitab, JMP, Excel, or CSV data through the column-mapping preview.</li>
-                <li><strong>Execute:</strong> Set <em>Replicates</em>, <em>Seed</em>, and <em>Random Effects (0&ndash;1)</em> / <em>Noise</em> presets, then run all configurations and inspect raw shots or the <em>Config Summary</em>.</li>
+                <li><strong>Design:</strong> Explore the standalone <em>Interactive Catapult Studio</em> on top (drag handles <code>A&ndash;E</code>, fire shots, inspect <code>0.5&times; Slow-Mo</code>), customize DOE <em>Low (&minus;1) / High (+1)</em> levels inside physical limits, switch between <em>Actual</em> and <em>Coded (&minus;1 / +1)</em> mode, load a built-in design directly from <em>Load DOE design</em>, or import/paste Minitab, JMP, Excel, or CSV data through the column-mapping preview.</li>
+                <li><strong>Execute:</strong> Set <em>Replicates</em>, <em>Seed</em>, <em>Random Effects (0&ndash;1)</em> / <em>Noise</em> presets, and optional <em>Target (m)</em>, then run all configurations &mdash; flights animate on the same Catapult Studio above (no duplicate arena) &mdash; and inspect raw shots or the <em>Config Summary</em>.</li>
                 <li><strong>Analyse:</strong> Inspect Pareto effect bars, ANOVA / Lenth PSE tables, alias structure, curvature, and lack-of-fit diagnostics.</li>
                 <li><strong>Optimise:</strong> Enter one or more target distances (one row per target) to find the most or least repeatable settings.</li>
                 <li><strong>Confirm:</strong> Send targets to an isolated confirmation table to validate predictions (&plusmn; 95% CI) without altering Step 2's DOE data.</li>
               </ol>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Standalone Interactive & Animated Catapult Studio (shared by exploration & Step 2 batch runs) -->
+      <section id="studio-section" class="studio-section" aria-label="Interactive Catapult Studio">
+        <div class="studio-header">
+          <div class="studio-title-group">
+            <div class="pane-title-row">
+              <h2>Interactive Catapult Studio (X &rarr; Y)</h2>
+              <div class="hl-stepper" role="group" aria-label="Step through factors X and response Y">
+                <button id="hl-prev-btn" class="hl-step-btn" type="button" aria-label="Previous factor" title="Highlight previous factor">&lsaquo;</button>
+                <button id="hl-next-btn" class="hl-step-btn" type="button" aria-label="Next factor" title="Highlight next factor (A &rarr; E &rarr; Y)">&rsaquo;</button>
+              </div>
+            </div>
+            <div class="hl-pills" role="group" aria-label="Highlight and animate factor or response">
+              <button class="hl-pill active" type="button" data-hl-btn="all" aria-pressed="true">All</button>
+              <button class="hl-pill" type="button" data-hl-btn="A" aria-pressed="false">A &middot; Pull-back</button>
+              <button class="hl-pill" type="button" data-hl-btn="B" aria-pressed="false">B &middot; Stop</button>
+              <button class="hl-pill" type="button" data-hl-btn="C" aria-pressed="false">C &middot; Bungee</button>
+              <button class="hl-pill" type="button" data-hl-btn="D" aria-pressed="false">D &middot; Arm Hole</button>
+              <button class="hl-pill" type="button" data-hl-btn="E" aria-pressed="false">E &middot; Pin Elev</button>
+              <button class="hl-pill hl-y" type="button" data-hl-btn="Y" aria-pressed="false">Y &middot; Distance &amp; &sigma;</button>
+            </div>
+          </div>
+          <div class="studio-actions">
+            <button id="studio-tour-btn" class="btn secondary btn-sm" type="button" title="Animate A through E (-1 vs +1 comparison shots) and finish with a 5-shot Y scatter burst">&#9654; Demo Tour</button>
+            <button id="studio-slowmo-btn" class="btn outline btn-sm" type="button" aria-pressed="false" title="Toggle 0.5× slow-motion firing playback to inspect arm swing, stop release, and trajectory">&#128034; Slow-Mo</button>
+            <button id="studio-fire-btn" class="btn primary btn-sm" type="button" title="Fire one test launch using the current studio settings">&#128640; Fire Test Shot</button>
+            <button id="studio-exit-batch-btn" class="btn outline btn-sm hidden" type="button" title="Clear the DOE batch overlay and return to interactive studio mode">&times; Exit Batch View</button>
+            <button id="studio-add-row-btn" class="btn outline btn-sm" type="button" title="Append the studio's current factor settings to the Step 1 design table">+ Add to Design</button>
+            <button id="toggle-studio-btn" class="btn outline btn-sm" type="button" aria-expanded="true" aria-controls="studio-body" title="Collapse or expand the Catapult Studio">Collapse</button>
+          </div>
+        </div>
+        <div id="studio-body" class="studio-body">
+          <div class="studio-canvas-wrap">
+            <canvas id="studio-canvas" width="1040" height="410" role="img" aria-label="Interactive animated catapult simulator illustrating factors A through E, landing distance Y, and Step 2 DOE batch runs"></canvas>
+          </div>
+          <div class="studio-footer">
+            <div id="studio-telemetry" class="studio-telemetry"></div>
+            <div id="factor-callout" class="factor-callout"></div>
           </div>
         </div>
       </section>
@@ -113,50 +154,12 @@
                 <button id="mode-actual-btn" class="mode-btn active" type="button" aria-pressed="true">Actual (Uncoded)</button>
                 <button id="mode-coded-btn" class="mode-btn" type="button" aria-pressed="false">Coded (&minus;1 / +1)</button>
               </div>
-              <button id="toggle-factors-panel-btn" class="btn outline btn-sm" type="button" aria-expanded="true">📐 Hide Catapult Studio &amp; Levels</button>
+              <button id="toggle-levels-btn" class="btn outline btn-sm" type="button" aria-expanded="true" aria-controls="levels-panel">📐 Hide DOE Levels</button>
             </div>
             <span class="paste-hint">Excel / Minitab / CSV: <kbd>Ctrl</kbd>+<kbd>V</kbd> (<kbd>&#8984;</kbd>+<kbd>V</kbd>) anywhere in Step 1 or use Import / Paste</span>
           </div>
 
-          <div id="factors-diagram-panel" class="factors-diagram-panel">
-            <!-- Row 1: Full-width interactive & animated Catapult Studio -->
-            <div class="studio-card">
-              <div class="studio-header">
-                <div class="studio-title-group">
-                  <div class="pane-title-row">
-                    <h3>Interactive Catapult Studio (X &rarr; Y)</h3>
-                    <div class="hl-stepper" role="group" aria-label="Step through factors X and response Y">
-                      <button id="hl-prev-btn" class="hl-step-btn" type="button" title="Highlight previous factor">&lsaquo;</button>
-                      <button id="hl-next-btn" class="hl-step-btn" type="button" title="Highlight next factor (A &rarr; E &rarr; Y)">&rsaquo;</button>
-                    </div>
-                  </div>
-                  <div class="hl-pills" role="group" aria-label="Highlight and animate factor or response">
-                    <button class="hl-pill active" type="button" data-hl-btn="all">All</button>
-                    <button class="hl-pill" type="button" data-hl-btn="A">A &middot; Pull-back</button>
-                    <button class="hl-pill" type="button" data-hl-btn="B">B &middot; Stop</button>
-                    <button class="hl-pill" type="button" data-hl-btn="C">C &middot; Bungee</button>
-                    <button class="hl-pill" type="button" data-hl-btn="D">D &middot; Arm Hole</button>
-                    <button class="hl-pill" type="button" data-hl-btn="E">E &middot; Pin Elev</button>
-                    <button class="hl-pill hl-y" type="button" data-hl-btn="Y">Y &middot; Distance &amp; &sigma;</button>
-                  </div>
-                </div>
-                <div class="studio-actions">
-                  <button id="studio-tour-btn" class="btn secondary btn-sm" type="button" title="Animate A through E (-1 vs +1 comparison shots) and finish with a 5-shot Y scatter burst">&#9654; Demo Tour</button>
-                  <button id="studio-slowmo-btn" class="btn outline btn-sm" type="button" aria-pressed="false" title="Toggle 0.5× slow-motion firing playback to inspect arm swing, stop release, and trajectory">&#128034; Slow-Mo</button>
-                  <button id="studio-fire-btn" class="btn primary btn-sm" type="button" title="Fire one test launch using the current studio settings">&#128640; Fire Test Shot</button>
-                  <button id="studio-add-row-btn" class="btn outline btn-sm" type="button" title="Append the studio's current factor settings to the Step 1 design table">+ Add to Design</button>
-                </div>
-              </div>
-              <div class="studio-canvas-wrap">
-                <canvas id="studio-canvas" width="1040" height="410" aria-label="Interactive animated catapult simulator illustrating factors A through E and landing distance Y"></canvas>
-              </div>
-              <div class="studio-footer">
-                <div id="studio-telemetry" class="studio-telemetry"></div>
-                <div id="factor-callout" class="factor-callout"></div>
-              </div>
-            </div>
-
-            <!-- Row 2: Dedicated full-width DOE Levels vs. Physical Range table -->
+          <div id="levels-panel" class="levels-panel">
             <div class="levels-card">
               <div class="pane-header">
                 <h3>DOE Levels (&minus;1 / +1) vs. Physical Range</h3>
@@ -184,7 +187,7 @@
                 </table>
               </div>
               <p class="levels-note">
-                Physical machine limits are fixed; customize DOE Low (&minus;1) / High (+1) freely. Click any factor pill or <strong>&#9654;</strong> button to sweep it live on the catapult above, or drag handles directly on the canvas. In <em>Coded</em> mode or when loading a <em>Custom</em> DOE design, &minus;1 and +1 map to these levels.
+                Physical machine limits are fixed; customize DOE Low (&minus;1) / High (+1) freely. Click any factor pill or <strong>&#9654;</strong> button to sweep it live on the Catapult Studio above, or drag handles directly on the canvas. In <em>Coded</em> mode or when loading a <em>Custom</em> DOE design, &minus;1 and +1 map to these levels.
               </p>
             </div>
           </div>
@@ -256,21 +259,23 @@
             <input type="file" id="import-csv-input" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain" hidden>
             <button id="import-csv-btn" class="btn outline" type="button" title="Import run configurations from a CSV or TSV file">📂 Import CSV</button>
             <button id="paste-table-btn" class="btn outline" type="button" title="Open the import and column-mapping panel for Excel, Minitab, JMP, or CSV">📋 Paste / Map</button>
-            <label class="design-field" for="design-select">
-              Load DOE design
-              <select id="design-select">
-                <option value="">Choose a design&hellip;</option>
-                <option value="frac-iii">Screening &mdash; 2^(5-2) resolution III (8 runs)</option>
-                <option value="pb-12">Screening &mdash; Plackett-Burman (12 runs)</option>
-                <option value="frac-v">De-alias &mdash; 2^(5-1) resolution V (16 runs)</option>
-                <option value="frac-v-cp">2^(5-1) resolution V + 4 centre points (20 runs)</option>
-                <option value="full">Full factorial &mdash; 2^5 (32 runs)</option>
-                <option value="full-cp">Full factorial 2^5 + 4 centre points (36 runs)</option>
-                <option value="bbd">Response surface &mdash; Box-Behnken, 3 factors (15 runs)</option>
-              </select>
-            </label>
-            <button id="load-design-btn" class="btn secondary" type="button">Load</button>
             <button id="randomise-rows-btn" class="btn outline" type="button" title="Shuffle configuration order to guard against time-order bias">🔀 Randomise Order</button>
+            <div class="design-loader-group">
+              <label class="design-field" for="design-select">
+                Load DOE design
+                <select id="design-select">
+                  <option value="">Choose a design&hellip;</option>
+                  <option value="frac-iii">Screening &mdash; 2^(5-2) resolution III (8 runs)</option>
+                  <option value="pb-12">Screening &mdash; Plackett-Burman (12 runs)</option>
+                  <option value="frac-v">De-alias &mdash; 2^(5-1) resolution V (16 runs)</option>
+                  <option value="frac-v-cp">2^(5-1) resolution V + 4 centre points (20 runs)</option>
+                  <option value="full">Full factorial &mdash; 2^5 (32 runs)</option>
+                  <option value="full-cp">Full factorial 2^5 + 4 centre points (36 runs)</option>
+                  <option value="bbd">Response surface &mdash; Box-Behnken, 3 factors (15 runs)</option>
+                </select>
+              </label>
+              <button id="load-design-btn" class="btn secondary" type="button" title="Load (or reload) the selected DOE design">Load</button>
+            </div>
             <button class="btn primary btn-next-step" type="button" data-next="2">Next: Execute &rarr;</button>
           </div>
         </div>
@@ -313,16 +318,12 @@
             <label class="replicates-field" for="target-input">
               Target (m)
               <input type="number" id="target-input" step="0.5" min="0.5" max="50" placeholder="none"
-                     title="Optional target distance drawn on the arena ruler and compared in Config Summary.">
+                     title="Optional target distance drawn on the Catapult Studio tape and compared in Config Summary.">
             </label>
             <label class="checkbox-field" for="skip-anim-input" title="Skip flight animation and plot results immediately">
               <input type="checkbox" id="skip-anim-input"> Instant
             </label>
             <button id="launch-btn" class="btn primary" type="button">🚀 Run All Configurations</button>
-          </div>
-
-          <div class="canvas-container">
-            <canvas id="sim-canvas" width="850" height="400"></canvas>
           </div>
 
           <div class="results-subheader">

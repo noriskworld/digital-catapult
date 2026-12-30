@@ -29,9 +29,8 @@ Vanilla ES modules, no framework. The simulator core:
 
 - [constants.js](constants.js) — geometry, masses, noise magnitudes, factor bounds, and the shared coordinate convention. **Every physical constant belongs here**; the solver and the renderer both import from it.
 - [physics.js](physics.js) — pure, no DOM: `machineState`/`solveLaunch`/`calculateLaunch`, `simulateShot`, `predictSigma`, `trajectoryAt`, `apexHeight`, `makeRng`, `randomNormal`.
-- [animation.js](animation.js) — `CatapultRenderer`. Owns *all* metre→pixel conversion (`toPx`/`toPy`), the auto-fit scale, target marker, dynamic landing flag sizing, and theme-aware palette reading from CSS custom properties (`getPalette()`).
-- [studio.js](studio.js) — `CatapultStudio`, Step 1's dedicated full-width 2.5D interactive & animated HTML5 Canvas mechanical studio (direct-drag handles `A–E`, live `Ŷ ± 2σ` arc & bell curve, 5-stage launch animation with `0.5× Slow-Mo`, motion-blur swing, tangential `v₀ @ θ` vector, strobe trail, apex marker & bounces, 4-stage physics-chain HUD, 10× tape loupe, `−1 vs +1` comparison shots, 5-shot `Y` burst, Demo Tour, theme-aware palette).
-- [main.js](main.js) — 5-step auto-collapsing workflow controller (`Design → Execute → Analyse → Optimise → Confirm`), Step 1 `CatapultStudio` wiring, editable DOE vs. physical coding windows, spreadsheet grid with *Actual / Coded (−1 / +1)* toggle & arrow/Enter navigation, run-count selector, interactive Column Mapper (`openImportMapper`), Step 2 `0–1` *Random Effects* slider/input synced with presets, in-memory *Dark / Light / Schneider* (`#009E4D`) theme switcher, per-step *Expand / Collapse* & *Clear*, top-bar *Expand All / Collapse All* & *Clean Slate*, batching/replication, animation cancellation, live Step 3 summary, multi-target Optimise & isolated Confirm tables, CSV/TSV export (including `A_coded–E_coded`).
+- [studio.js](studio.js) — `CatapultStudio`, the single unified top-level 2.5D interactive & animated HTML5 Canvas studio shared by factor exploration (direct-drag handles `A–E`, live `Ŷ ± 2σ` arc & bell curve, 5-stage launch animation with `0.5× Slow-Mo`, motion-blur swing, tangential `v₀ @ θ` vector, strobe trail, apex marker & bounces, 4-stage physics-chain HUD, 10× tape loupe, `−1 vs +1` comparison shots, 5-shot `Y` burst, Demo Tour) and Step 2 DOE batch execution (`showBatch()`, `animateBatch()`, `clearBatch()`, `setTarget()`, `Target` marker line, stacked `#id` landing flags, Batch Telemetry HUD, theme-aware palette).
+- [main.js](main.js) — 5-step auto-collapsing workflow controller (`Design → Execute → Analyse → Optimise → Confirm`), unified `CatapultStudio` wiring, editable DOE vs. physical coding windows, spreadsheet grid with *Actual / Coded (−1 / +1)* toggle & arrow/Enter navigation, auto-loading *Load DOE design* dropdown beside *Load*, run-count selector, interactive Column Mapper (`openImportMapper`), Step 2 `0–1` *Random Effects* slider/input synced with presets, in-memory *Dark / Light / Schneider* (`#009E4D`) theme switcher, per-step *Expand / Collapse* & *Clear*, top-bar *Expand All / Collapse All* & *Clean Slate*, batching/replication, live Step 3 summary, multi-target Optimise & isolated Confirm tables, CSV/TSV export (including `A_coded–E_coded`).
 
 And the DOE layer, which the course material depends on:
 
@@ -42,13 +41,13 @@ And the DOE layer, which the course material depends on:
 - [doe/run-study.mjs](doe/run-study.mjs) — CLI only; the one file that imports `node:fs`.
 - [doe/power-study.mjs](doe/power-study.mjs) — CLI; repeats each design across noise levels and reports detection rates. Each design is fitted with the richest model it supports: fitting main-effects-only to this system dumps the large interactions into the residual and measures misspecification rather than power.
 
-Data flow per batch: config rows → `readConfigs()` (clamps to `FACTOR_BOUNDS`) → `calculateLaunch()` once per config for the drawn arc → `simulateShot()` once per replicate for the recorded distance → result rows + `collectedShots` → `animateShots()` drives the renderer.
+Data flow per batch: config rows → `readConfigs()` (clamps to `FACTOR_BOUNDS`) → `calculateLaunch()` once per config for the drawn arc → `simulateShot()` once per replicate for the recorded distance → result rows + `collectedShots` → `studio.showBatch()` / `studio.animateBatch()` on the single top-level canvas.
 
 ### Coordinate convention
 
-Defined once at the top of [constants.js](constants.js) and obeyed everywhere: origin at the arm pivot at ground level, +x downrange, +y up, metres. Angles are standard maths angles in degrees — 90° = arm straight up, 180° = horizontal pointing backwards, >180° = pulled below horizontal. Canvas y is inverted, so the renderer is the only place that negates: `toPy()` and `ctx.rotate(-angleRad)`.
+Defined once at the top of [constants.js](constants.js) and obeyed everywhere: origin at the arm pivot at ground level, +x downrange, +y up, metres. Angles are standard maths angles in degrees — 90° = arm straight up, 180° = horizontal pointing backwards, >180° = pulled below horizontal. Canvas y is inverted, so `CatapultStudio` negates when projecting polar arm coordinates (`L.pt()`) and rotates the arm with `ctx.rotate((180 - angle) * DEG)`.
 
-`pinElevation` never reaches the renderer as its own quantity — `effectiveStopAngle()` folds it into the stop angle, and that combined value is what gets solved and drawn.
+`CatapultStudio` reads `pinElevation` directly to draw Factor E's offset sector and drag handle, while `effectiveStopAngle()` folds it into the stop angle for the physics solver and release pose.
 
 ### Distance is measured from the pivot, not the release point
 
@@ -58,15 +57,15 @@ The lumped drag term lives in `vx` rather than being applied to the finished num
 
 ### The animation is the physics
 
-`animateShots()` samples `trajectoryAt()` in simulated seconds, merely slowed by `FLIGHT_TIME_SCALE` for viewing. A shot perturbed by process noise still follows a true parabola: `rangeScale` stretches the horizontal axis so it lands on its own mark. Don't reintroduce a fabricated arc — an earlier version drew a heuristic parabola while the solved kinematics went unused.
+`CatapultStudio.#projectTrajectory()` samples `trajectoryAt()` from `physics.js` to shape every arc, maps release-to-landing horizontally onto the exact reported `shot.distance` on the tape, and scales vertical apex height to fit comfortably inside the fixed-height canvas (`maxAllowedPeakPx`). Don't reintroduce a fabricated arc — an earlier version drew a heuristic parabola while the solved kinematics went unused.
 
-The arm swing itself is still a shared visual approximation (max pull-back → mean effective stop across the batch); only the projectiles are exact.
+The arm swing itself during batch playback is a shared visual approximation (max pull-back → mean effective stop across the batch); only the projectiles are exact.
 
-### The arena has exactly one redraw owner
+### Single unified canvas & redraw ownership
 
-`redrawArena()` in [main.js](main.js) paints either the last finished batch (`arenaBatch`) or the idle preview, and every path that touches the canvas goes through it. This exists because binding `resize` straight to the preview wiped a completed batch off screen whenever the window was resized.
+`CatapultStudio` in [studio.js](studio.js) is the sole renderer and owns all canvas redraws (`draw()` branches between interactive exploration and `this.batchState`). `resize` only calls `studio.syncBackingStore()` while `#studio-section` is expanded, so completed batch overlays survive window resizes cleanly.
 
-`animateShots()` also arms a **watchdog** `setTimeout` and exposes a cancellation handle (`cancelActiveAnimation`). `requestAnimationFrame` is throttled to a standstill in background tabs and fires only ~2 frames in headless Chrome; without the watchdog the arena is left mid-flight and the Run button stays disabled forever. `finish()` and `cancel()` are idempotent — clearing, loading, editing, or re-running cancels any active flight cleanly, and *Instant* mode skips the frame loop entirely.
+`animateBatch()` arms a **watchdog** `setTimeout` (`batchWatchdog`) and stores a cancellation handle (`batchCancelCb`) cleared by `cancelAnimations()`. `requestAnimationFrame` is throttled to a standstill in background tabs and fires only ~2 frames in headless Chrome; without the watchdog the arena is left mid-flight and the Run button stays disabled forever. `finish()` and `cancel()` are idempotent — clearing, loading, editing, interacting with the studio, clicking *✕ Exit Batch View*, or re-running cancels any active flight cleanly, and *Instant* mode skips the frame loop entirely via `showBatch()`.
 
 ### The standalone build must stay file://-safe
 
@@ -88,9 +87,9 @@ to IT reviewers.
 
 ### Renderer scaling
 
-`fitToRange()` zooms *in* as well as out (clamped to `MIN_SCALE`/`MAX_SCALE`), because the canvas is fluid-width — a fixed px-per-metre leaves most of the arena empty. `syncBackingStore()` handles `devicePixelRatio`, so the canvas needs an explicit CSS size in [style.css](style.css); `height: auto` would fight the backing store.
+`CatapultStudio` scales dynamically from `#desiredMaxRangeM()` (including `this.targetM` and `this.batchState?.maxDist`), because the canvas is fluid-width — a fixed px-per-metre leaves most of the arena empty. `syncBackingStore()` handles `devicePixelRatio` and skips resizing when hidden (`width === 0` or `height === 0`), so the canvas keeps an explicit CSS size in [style.css](style.css); `height: auto` would fight the backing store.
 
-The ground ruler steps over **integer tick indices**, never an accumulating float — summing 0.4 ten times produced labels like `6.000000000000001m` and dropped others entirely.
+The ground tape steps over **integer tick indices**, never an accumulating float — summing 0.4 ten times produced labels like `6.000000000000001m` and dropped others entirely.
 
 ### Full-shape result contract
 

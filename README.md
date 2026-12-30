@@ -77,18 +77,18 @@ A lumped drag term is applied to the horizontal component, $v_x = v_0\cos\alpha 
 ## 🚀 Features
 
 - **Live Ballistic Visualizer:** HTML5 Canvas rendering of the frame, swinging arm, stretching band, a graduated ground ruler, and projectile arcs sampled directly from the solved kinematics — the animation is the physics, not a decorative approximation.
-- **Auto-Scaling Arena:** The view fits itself to the longest shot and the highest arc in a batch, so results stay on screen from a 1 m dribble to a 30 m throw.
+- **Auto-Scaling Arena:** The tape scales horizontally to fit the longest shot and target in a batch (while fitting arc height comfortably inside the viewport), so results stay on screen from a 1 m dribble to a 30 m throw.
 - **Replicates and seeding:** Fire 1–30 shots per configuration in a single batch. Results accumulate across batches until cleared. Set a seed to make a whole data set reproducible; leave it blank for fresh randomness.
 - **Adjustable Random Effects (0–1 Scale & Presets):** Dial all 6 random effects continuously on a `0` to `1` slider/number scale (`0` = deterministic, `1` = full normal `1x` machine noise), or jump to high-noise presets (`2x`–`5x`) for Lab 6 power studies. The physics is unchanged — only the scatter around it — turning statistical power into something a class can watch happen.
-- **Built-in DOE designs:** Load a full factorial, a fractional factorial (resolution III or V), a 12-run Plackett-Burman screen, centre points, or a Box-Behnken response surface directly into the run table.
-- **Simultaneous Multi-Run Animation & Instant Mode:** Run every configuration at once with unique tracer colors, collision-aware stacked landing flags, and an optional target distance line on the ruler. Toggle *Instant* to skip flight animation during large sweeps (e.g., Lab 6).
-- **5-Step Auto-Collapsing Workflow:** Navigate top-down through `1. Design → 2. Execute → 3. Analyse → 4. Optimise → 5. Confirm` via a sticky step bar. Each step has explicit *Expand / Collapse* and *Clear* buttons (clearing data/results without removing the step), *Expand All / Collapse All* in the top bar let you view every step in full detail at once (pausing *Auto-collapse*), collapsed headers display live summary readouts (e.g. `Quadratic · R² 0.9937`), and *↺ Clean Slate* resets everything back to Step 1.
-- **Interactive Catapult Studio, Spreadsheet Grid, Coded (−1 / +1) Mode & Column Mapper:** Step 1 features a dedicated full-width **interactive & animated 2.5D Catapult Studio** (`studio.js`) with draggable handles (`A–E`), live `Ŷ ± 2σ` trajectory and Gaussian bell curve, a watchable **5-stage launch animation** (load/stretch, motion-blur power swing, stop impact recoil & tangential `v₀ @ θ` vector, strobe flight trail & apex marker, damped bounces) with a **4-stage physics-chain HUD**, **`0.5× Slow-Mo` toggle**, **10× magnified tape-measure reading loupe**, **`−1 vs +1` comparison launches** for each factor `A–E`, **5-shot `Y` scatter burst**, automated **Demo Tour**, and **+ Add to Design**; followed on its own full-width row by an **editable DOE Low (−1) / High (+1) vs. Physical Range** table with dual-range bars and per-row sweep buttons. Below it sit a **spreadsheet-style grid** (arrow/Enter navigation) with an **Actual (Uncoded) / Coded (−1 / +1)** toggle, `Runs` + `Set Runs` (`1–64`), `+ Add`, and an interactive **Column-Mapping Import Preview** for Minitab, JMP, Excel, and CSV data (any column order, metadata columns ignored, Coded/Actual auto-detection, replicate collapsing).
+- **Built-in DOE designs:** Select a full factorial, fractional factorial (resolution III or V), 12-run Plackett-Burman screen, centre points, or Box-Behnken response surface from the *Load DOE design* dropdown (auto-loads on selection, with the *Load* button right beside it to reload the selected design).
+- **Simultaneous Multi-Run Animation & Instant Mode:** Run every configuration directly on the shared top-level **Catapult Studio** with unique tracer colors, collision-aware stacked landing flags, a Batch Telemetry HUD, an optional target distance line on the tape, and a one-click *✕ Exit Batch View* button (no duplicate Step 2 arena). Toggle *Instant* to skip flight animation during large sweeps (e.g., Lab 6).
+- **5-Step Auto-Collapsing Workflow:** Navigate top-down through `1. Design → 2. Execute → 3. Analyse → 4. Optimise → 5. Confirm` via a sticky step bar directly beneath the standalone Catapult Studio. Each step has explicit *Expand / Collapse* and *Clear* buttons (clearing data/results without removing the step), *Expand All / Collapse All* in the top bar let you view every step in full detail at once (pausing *Auto-collapse*), collapsed headers display live summary readouts (e.g. `Quadratic · R² 0.9937`), and *↺ Clean Slate* resets everything back to Step 1.
+- **Standalone Catapult Studio, Spreadsheet Grid, Coded (−1 / +1) Mode & Column Mapper:** Sitting above the 5-step workflow is a single collapsible **interactive & animated 2.5D Catapult Studio** (`studio.js`) shared across exploration and Step 2 DOE batch execution — featuring draggable handles (`A–E`), live `Ŷ ± 2σ` trajectory and Gaussian bell curve, a watchable **5-stage launch animation** (load/stretch, motion-blur power swing, stop impact recoil & tangential `v₀ @ θ` vector, strobe flight trail & apex marker, damped bounces) with a **4-stage physics-chain HUD**, **`0.5× Slow-Mo` toggle**, **10× magnified tape-measure reading loupe**, **`−1 vs +1` comparison launches** for each factor `A–E`, **5-shot `Y` scatter burst**, automated **Demo Tour**, and **+ Add to Design**. Step 1 starts with an **editable DOE Low (−1) / High (+1) vs. Physical Range** table (with dual-range bars and per-row sweep buttons), followed by a **spreadsheet-style grid** (arrow/Enter navigation) with an **Actual (Uncoded) / Coded (−1 / +1)** toggle, `Runs` + `Set Runs` (`1–64`), `+ Add`, the *Load DOE design* dropdown + *Load* button side-by-side, and an interactive **Column-Mapping Import Preview** for Minitab, JMP, Excel, and CSV data (any column order, metadata columns ignored, Coded/Actual auto-detection, replicate collapsing).
 - **DOE Response Tracking & Config Summary:** Raw shot-level responses side-by-side with a toggleable *Config Summary* view (`n`, observed mean, observed SD, CV%, predicted σ, and error vs. target).
 - **In-App Analysis, Multi-Target Optimise & Isolated Confirm:** Step 3 renders Pareto effect bars, ANOVA / Lenth PSE tables, alias structure, curvature and lack-of-fit diagnostics, and `ln(s)` variation models. Step 4 optimises **multiple target distances (one row per target)** for most or least repeatable settings. Step 5 runs **isolated multi-target confirmation batches** (mean ± 95% CI, observed SD/CV, hit/miss status) without altering Step 2's DOE data — all 100% offline.
 - **Export Capabilities:** Download raw shot data (including `A_coded`–`E_coded` alongside actual settings) or confirmation summaries as `.csv`, or copy tab-separated rows ready for Minitab, JMP, or Excel.
 - **Interactive In-App Guide:** Built-in collapsible guide (collapsed by default) detailing factors, bounds, and the 5-step DOE workflow.
-- **Color Themes (Zero Storage):** Switch live between **Dark**, **Light**, and **Schneider** (`#009E4D` Spanish Green) themes — including the arena canvas and Pareto chart legend — kept in memory only (no cookies or `localStorage`).
+- **Color Themes (Zero Storage):** Switch live between **Dark**, **Light**, and **Schneider** (`#009E4D` Spanish Green) themes — including the studio canvas and Pareto chart legend — kept in memory only (no cookies or `localStorage`).
 
 ---
 
@@ -126,7 +126,7 @@ npm run preview     # serve the built dist/
 npm run build:standalone     # -> standalone/digital-catapult.html
 ```
 
-This produces the **entire application as one self-contained ~220 kB HTML file** —
+This produces the **entire application as one self-contained ~224 kB HTML file** —
 no server, no install, no internet connection, no external references of any
 kind. Double-click it, host it, email it, or drop it on a network share. A
 current copy is committed to the repository, so most people can just download
@@ -161,7 +161,7 @@ The study runs three designs in sequence — a 2^(5-2) resolution III screen, a 
 ### Tests
 The physics solver, DOE engine, browser analysis orchestrator, CSV/column-mapper parser, CSV reproducibility, and standalone offline security claims are covered by `node:test` — no test framework to install.
 ```bash
-npm test                                   # whole suite (81 tests)
+npm test                                   # whole suite (87 tests)
 node --test test/physics.test.mjs          # one file
 node --test --test-name-pattern="pivot"    # one test
 ```
@@ -172,22 +172,21 @@ node --test --test-name-pattern="pivot"    # one test
 
 | File | Responsibility |
 |---|---|
-| `index.html` | Single-page markup for the 5-step workflow, collapsible User Guide, Catapult Studio, and tables. |
+| `index.html` | Single-page markup for the standalone top-level Catapult Studio, 5-step workflow, collapsible User Guide, and tables. |
 | `style.css` | Theme tokens (`Dark`, `Light`, `Schneider #009E4D`) and responsive layout styling. |
 | `constants.js` | Single source of truth for geometry, masses, factor bounds and the shared coordinate convention. |
 | `physics.js` | Pure solver (no DOM): `machineState`, `solveLaunch`, `calculateLaunch`, `simulateShot`, `predictSigma`, `trajectoryAt`, `apexHeight`, `makeRng`, `randomNormal`. |
-| `animation.js` | `CatapultRenderer` — Step 2 arena metre→pixel conversion, drawing, target marker and auto-scaling. |
-| `studio.js` | `CatapultStudio` — Step 1 dedicated full-width 2.5D interactive & animated catapult studio (direct-drag handles `A–E`, live `Ŷ ± 2σ` bell curve, 5-stage launch animation with `0.5× Slow-Mo`, strobe trail, release velocity vector & 10× tape loupe, `−1 vs +1` comparison shots, 5-shot `Y` burst, Demo Tour). |
-| `main.js` | 5-step auto-collapsing workflow controller, `CatapultStudio` wiring, editable DOE vs. physical levels, spreadsheet Step 1 grid with Actual/Coded toggle, Column Mapper, `0–1` Random Effects slider + presets, per-step Clear & Clean Slate, run batching, animation cancellation, multi-target Optimise & Confirm tables, CSV/TSV export (including `A_coded–E_coded`). |
+| `studio.js` | `CatapultStudio` — single unified top-level 2.5D interactive & animated catapult studio serving both factor exploration (`A–E` handles, live `Ŷ ± 2σ` bell curve, 5-stage launch animation with `0.5× Slow-Mo`, strobe trail, release velocity vector & 10× tape loupe, `−1 vs +1` comparison shots, 5-shot `Y` burst, Demo Tour) and Step 2 DOE batch execution (auto-scaled multi-run arcs, `Target` marker line, stacked `#id` flags, Batch Telemetry HUD, watchdog & cancellation). |
+| `main.js` | 5-step auto-collapsing workflow controller, unified `CatapultStudio` wiring, editable DOE vs. physical levels, spreadsheet Step 1 grid with Actual/Coded toggle and auto-loading design dropdown + *Load*, Column Mapper, `0–1` Random Effects slider + presets, per-step Clear & Clean Slate, run batching, multi-target Optimise & Confirm tables, CSV/TSV export (including `A_coded–E_coded`). |
 | `doe/` | Design generators, OLS/ANOVA/optimisation, browser-safe analysis & import orchestrator (`browser-analysis.js`, including `CODING_WINDOWS`, `inspectTabularText`, `buildConfigsFromTable`, `parseConfigCsv`), and the CLI study/power runners. |
 | `test/` | `node:test` suites for physics, DOE analysis, CSV/Minitab mapping & reproducibility, and standalone security claims. |
 | `vite.config.js` | Dual Vite build configuration (standard HTTP build in `dist/` and classic IIFE build for `--mode standalone`). |
 | `scripts/build-standalone.mjs` | Inlines the standalone Vite output into one self-contained `file://`-safe HTML file. |
-| `standalone/digital-catapult.html` | Committed ~220 kB offline single-file distribution. |
+| `standalone/digital-catapult.html` | Committed ~224 kB offline single-file distribution. |
 | `.github/workflows/ci.yml` | GitHub Actions CI verifying `npm ci`, `npm test`, `npm run build`, `npm run build:standalone`, and standalone bundle freshness. |
 | `course/` | Student workbook, instructor answer keys (replicated & `n = 1`), slide decks, Quarto template, and pre-generated CSV data sets. |
 
-Because `physics.js`, `animation.js`, and `studio.js` all import their geometry from `constants.js`, the drawn machines cannot drift out of step with the solved physics.
+Because `physics.js` and `studio.js` both import their geometry from `constants.js`, the drawn machine cannot drift out of step with the solved physics.
 
 ---
 

@@ -7,7 +7,7 @@ have to. This describes how to get it to them.
 
 ## The short version
 
-**`standalone/digital-catapult.html` is the whole application in one ~220 kB
+**`standalone/digital-catapult.html` is the whole application in one ~224 kB
 file.** No installer, no server, no dependencies, no internet connection. Send
 it to someone and they double-click it.
 
@@ -70,7 +70,7 @@ gets the new version immediately.
 The file works from disk. Any of these are fine:
 
 - **Microsoft Teams** — upload to a channel's *Files* tab. Members download and open.
-- **Email** — ~220 kB, well under any attachment limit. Some gateways strip or
+- **Email** — ~224 kB, well under any attachment limit. Some gateways strip or
   rename `.html` attachments; if yours does, zip it first.
 - **Network share / shared drive** — put it in a folder and send the path.
   Opening directly from a UNC path (`\\server\share\file.html`) usually works;
@@ -174,7 +174,7 @@ opening the file in a text editor:
   IndexedDB. Closing the tab discards everything.
 - **No user data collected or transmitted.** The only data that leaves the page
   does so because the user pressed *Export CSV* or *Copy to Clipboard*.
-- **Readable source.** ~220 kB, and the unminified source is in this repository.
+- **Readable source.** ~224 kB, and the unminified source is in this repository.
 
 To verify the first two claims yourself:
 

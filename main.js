@@ -1,6 +1,5 @@
 import './style.css';
-import { calculateLaunch, simulateShot, predictSigma, makeRng, trajectoryAt, apexHeight } from './physics.js';
-import { CatapultRenderer } from './animation.js';
+import { calculateLaunch, simulateShot, predictSigma, makeRng } from './physics.js';
 import { CatapultStudio } from './studio.js';
 import { FACTOR_BOUNDS, NOISE_PRESETS, DEFAULT_NOISE_SCALE, clamp } from './constants.js';
 import {
@@ -23,14 +22,9 @@ const RUN_COLORS = [
   '#a855f7', '#ec4899', '#14b8a6', '#f97316'
 ];
 
-/** Wall-clock length of the arm swing, before release. */
-const SWING_MS = 450;
-/** Real seconds of flight are stretched by this factor so the arc is watchable. */
-const FLIGHT_TIME_SCALE = 1.6;
-/** Beyond this many shots in one batch, only the first replicate is animated. */
+/** Beyond this many shots in one batch, only the first live replicate per config is animated. */
 const MAX_ANIMATED_SHOTS = 24;
 
-let renderer;
 let studio;
 let configSeq = 0;
 let batchSeq = 0;
@@ -40,13 +34,6 @@ let activeStep = 1;
 let autoCollapse = true;
 /** Tracks whether Step 3 was explicitly cleared by the user. */
 let analysisCleared = false;
-/**
- * The finished batch currently shown in the arena, or null for the idle
- * preview. Held so a resize can repaint the same scene instead of wiping it.
- */
-let arenaBatch = null;
-/** Cancellation handle for any in-flight animation loop. */
-let cancelActiveAnimation = null;
 /** Every shot recorded since the last Step 2 Clear - this is the export set. */
 let collectedShots = [];
 /** Metadata for the last loaded standard design, used to show alias structure. */
@@ -71,7 +58,7 @@ let step1Mode = 'actual';
 let codingWindowKey = 'screening';
 /** Editable DOE Low (-1) / High (+1) factor definitions (always A-E). */
 let codingLevels = cloneCodingWindow('screening');
-/** Active highlight in Step 1's interactive Catapult Studio ('all'|'A'|'B'|'C'|'D'|'E'|'Y'). */
+/** Active highlight in the standalone top-level Catapult Studio ('all'|'A'|'B'|'C'|'D'|'E'|'Y'). */
 let highlightedItem = 'all';
 /** Active Column Mapper state while importing or pasting tabular data. */
 let mapperState = null;
@@ -110,12 +97,10 @@ function applyTheme(theme) {
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-pressed', String(active));
   });
-  if (renderer) redrawArena();
   if (studio) studio.draw();
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  renderer = new CatapultRenderer('sim-canvas');
   populateNoiseOptions();
   updateNoiseVisualState();
   syncConfirmNoisePill();
@@ -126,7 +111,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   applyTheme('dark');
 
-  // Guide toggle (collapsed by default so the 5-step bar sits above the fold).
+  // Guide toggle (collapsed by default so the Studio & 5-step bar sit above the fold).
   const guideToggle = document.getElementById('guide-toggle-btn');
   const guideSection = document.getElementById('guide-section');
   guideToggle?.addEventListener('click', () => {
@@ -165,10 +150,6 @@ document.addEventListener('DOMContentLoaded', () => {
         card.classList.toggle('collapsed', !isCurrent);
       });
       syncStepControls();
-      if (activeStep === 2) {
-        renderer.syncBackingStore();
-        redrawArena();
-      }
     }
   });
   document.getElementById('expand-all-btn')?.addEventListener('click', expandAllSteps);
@@ -190,14 +171,9 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('clear-step-4-btn')?.addEventListener('click', e => { e.stopPropagation(); clearStep4(); });
   document.getElementById('clear-step-5-btn')?.addEventListener('click', e => { e.stopPropagation(); clearStep5(); });
 
-  // Step 1: Design (mode toggle, X/Y diagram, editable DOE levels, grid, Column Mapper).
-  document.getElementById('mode-actual-btn')?.addEventListener('click', () => setStep1Mode('actual'));
-  document.getElementById('mode-coded-btn')?.addEventListener('click', () => setStep1Mode('coded'));
-  document.getElementById('toggle-factors-panel-btn')?.addEventListener('click', toggleFactorsPanel);
-  document.getElementById('coding-window-select')?.addEventListener('change', e => {
-    if (e.target.value === 'custom') codingWindowKey = 'custom';
-    else setCodingWindow(e.target.value);
-  });
+  // Standalone top-level Catapult Studio controls.
+  document.getElementById('toggle-studio-btn')?.addEventListener('click', () => toggleStudioPanel());
+  document.getElementById('studio-exit-batch-btn')?.addEventListener('click', () => studio?.clearBatch());
   document.querySelectorAll('.hl-pill[data-hl-btn]').forEach(btn => {
     btn.addEventListener('click', () => {
       const id = btn.dataset.hlBtn;
@@ -206,29 +182,45 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   document.getElementById('hl-prev-btn')?.addEventListener('click', () => stepHighlight(-1, { animate: true }));
   document.getElementById('hl-next-btn')?.addEventListener('click', () => stepHighlight(1, { animate: true }));
-  document.getElementById('studio-tour-btn')?.addEventListener('click', () => studio?.toggleTour());
+  document.getElementById('studio-tour-btn')?.addEventListener('click', () => {
+    if (!studio?.tourActive) ensureStudioVisible();
+    studio?.toggleTour();
+  });
   document.getElementById('studio-slowmo-btn')?.addEventListener('click', () => {
     if (!studio) return;
     syncSlowMoButton(studio.setSlowMo(!studio.slowMo));
   });
-  document.getElementById('studio-fire-btn')?.addEventListener('click', () => studio?.fireTestShot({ stochastic: true }));
+  document.getElementById('studio-fire-btn')?.addEventListener('click', () => {
+    ensureStudioVisible();
+    studio?.fireTestShot({ stochastic: true });
+  });
   document.getElementById('studio-add-row-btn')?.addEventListener('click', addStudioSettingsToDesign);
+
+  // Step 1: Design (mode toggle, editable DOE levels, grid, Column Mapper).
+  document.getElementById('mode-actual-btn')?.addEventListener('click', () => setStep1Mode('actual'));
+  document.getElementById('mode-coded-btn')?.addEventListener('click', () => setStep1Mode('coded'));
+  document.getElementById('toggle-levels-btn')?.addEventListener('click', toggleLevelsPanel);
+  document.getElementById('coding-window-select')?.addEventListener('change', e => {
+    if (e.target.value === 'custom') codingWindowKey = 'custom';
+    else setCodingWindow(e.target.value);
+  });
   document.getElementById('coding-levels-tbody')?.addEventListener('input', handleLevelInputChange);
   document.getElementById('coding-levels-tbody')?.addEventListener('click', e => {
     const animBtn = e.target.closest('.btn-anim-factor');
     if (animBtn?.dataset.factorLetter) {
+      ensureStudioVisible({ scroll: true });
       setHighlightedItem(animBtn.dataset.factorLetter, { animate: true });
     }
   });
   document.getElementById('coding-levels-tbody')?.addEventListener('mouseover', e => {
     const tr = e.target.closest('tr[data-factor-letter]');
-    if (tr && !studio?.tourActive && !studio?.activeAnimKind) {
+    if (tr && !studio?.tourActive && !studio?.activeAnimKind && !studio?.hasBatch()) {
       setHighlightedItem(tr.dataset.factorLetter, { animate: false });
     }
   });
   document.getElementById('coding-levels-tbody')?.addEventListener('focusin', e => {
     const tr = e.target.closest('tr[data-factor-letter]');
-    if (tr && !studio?.tourActive && !studio?.activeAnimKind) {
+    if (tr && !studio?.tourActive && !studio?.activeAnimKind && !studio?.hasBatch()) {
       setHighlightedItem(tr.dataset.factorLetter, { animate: false });
     }
   });
@@ -289,6 +281,21 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('mapper-replace-btn')?.addEventListener('click', () => commitImportMapper('replace'));
   document.getElementById('mapper-append-btn')?.addEventListener('click', () => commitImportMapper('append'));
 
+  const designSelect = document.getElementById('design-select');
+  let designSelectKeyNav = false;
+  designSelect?.addEventListener('keydown', e => {
+    if (['ArrowDown', 'ArrowUp', 'Home', 'End', 'PageDown', 'PageUp'].includes(e.key)) {
+      designSelectKeyNav = true;
+    } else if (e.key === 'Enter') {
+      designSelectKeyNav = false;
+      if (designSelect.value) loadSelectedDesign();
+    }
+  });
+  designSelect?.addEventListener('pointerdown', () => { designSelectKeyNav = false; });
+  designSelect?.addEventListener('blur', () => { designSelectKeyNav = false; });
+  designSelect?.addEventListener('change', e => {
+    if (!designSelectKeyNav && e.target.value) loadSelectedDesign();
+  });
   document.getElementById('load-design-btn')?.addEventListener('click', loadSelectedDesign);
   document.getElementById('randomise-rows-btn')?.addEventListener('click', randomiseConfigTable);
   document.getElementById('config-tbody').addEventListener('click', e => {
@@ -311,9 +318,10 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('config-tbody').addEventListener('focusin', e => {
     const inp = e.target.closest('input.grid-input');
     if (!inp) return;
+    if (!studio || studio.tourActive || studio.activeAnimKind || studio.hasBatch()) return;
     if (inp.dataset.factorLetter) setHighlightedItem(inp.dataset.factorLetter, { animate: false });
     const tr = inp.closest('tr');
-    if (tr && studio && !studio.tourActive && !studio.activeAnimKind) {
+    if (tr) {
       const vals = readRowInputs(tr);
       if (vals.every(Number.isFinite)) {
         const actual = step1Mode === 'coded'
@@ -347,7 +355,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.target.value !== 'custom') setNoiseScale(Number(e.target.value), { source: 'select' });
   });
   document.getElementById('target-input')?.addEventListener('input', () => {
-    redrawArena();
+    studio?.setTarget(selectedTarget());
+    if (studio?.hasBatch()) refreshStudioTelemetry();
     refreshSummary();
   });
   document.getElementById('tab-raw-btn')?.addEventListener('click', () => setResultsTab('raw'));
@@ -394,20 +403,14 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('confirm-tbody')?.addEventListener('input', handleConfirmTableInput);
   document.getElementById('confirm-tbody')?.addEventListener('click', handleConfirmTableClick);
 
-  // Keep both arenas crisp through resizes without discarding the last batch.
+  // Keep the unified top-level Catapult Studio crisp through resizes without discarding the last batch.
   window.addEventListener('resize', () => {
-    const step1Visible = !document.getElementById('step-1')?.classList.contains('collapsed')
-      && !document.getElementById('factors-diagram-panel')?.classList.contains('hidden');
-    if (step1Visible) {
+    if (!document.getElementById('studio-section')?.classList.contains('collapsed')) {
       studio?.syncBackingStore();
-    }
-    if (!document.getElementById('step-2')?.classList.contains('collapsed')) {
-      renderer.syncBackingStore();
-      redrawArena();
     }
   });
 
-  // Initialize Step 1 interactive & animated Catapult Studio + editable DOE levels.
+  // Initialize standalone top-level Catapult Studio + Step 1 editable DOE levels.
   renderCodingLevelsTable();
   updateConfigTableHeaders();
   studio = new CatapultStudio('studio-canvas', {
@@ -415,8 +418,14 @@ document.addEventListener('DOMContentLoaded', () => {
     getNoiseScale: () => selectedNoiseScale(),
     onHighlightChange: id => syncHighlightUI(id),
     onSettingsChange: (s, info) => renderStudioTelemetry(s, info),
-    onTourStateChange: running => syncTourButton(running)
+    onTourStateChange: running => syncTourButton(running),
+    onBatchStateChange: active => {
+      document.getElementById('studio-exit-batch-btn')?.classList.toggle('hidden', !active);
+      refreshStudioTelemetry();
+      updateCallout();
+    }
   });
+  studio.setTarget(selectedTarget());
   setHighlightedItem('all', { animate: false });
 
   // Three starting configurations spanning the factor space.
@@ -434,6 +443,37 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 /* ----------------------------------------------------- 5-step workflow nav */
+
+function toggleStudioPanel(forceOpen = null) {
+  const section = document.getElementById('studio-section');
+  const btn = document.getElementById('toggle-studio-btn');
+  if (!section) return;
+  const shouldCollapse = forceOpen === null ? !section.classList.contains('collapsed') : !forceOpen;
+  section.classList.toggle('collapsed', shouldCollapse);
+  if (btn) {
+    btn.textContent = shouldCollapse ? 'Expand' : 'Collapse';
+    btn.setAttribute('aria-expanded', String(!shouldCollapse));
+  }
+  if (shouldCollapse) {
+    if (studio && !studio.hasBatch()) studio.cancelAnimations();
+  } else {
+    studio?.syncBackingStore();
+  }
+}
+
+function ensureStudioVisible({ scroll = false } = {}) {
+  const section = document.getElementById('studio-section');
+  if (!section) return;
+  if (section.classList.contains('collapsed')) {
+    toggleStudioPanel(true);
+  }
+  if (scroll) {
+    const rect = section.getBoundingClientRect();
+    if (rect.bottom < 120 || rect.top < -80) {
+      section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+}
 
 function syncStepControls() {
   document.querySelectorAll('.step-card').forEach(card => {
@@ -474,9 +514,6 @@ function expandAllSteps() {
   });
   syncStepControls();
 
-  studio?.syncBackingStore();
-  renderer.syncBackingStore();
-  redrawArena();
   if (!analysisCleared) refreshAnalysis();
   setStatus('Expanded all 5 steps (Auto-collapse paused).', 'info');
 }
@@ -508,13 +545,6 @@ function openStep(stepNum, { scroll = true } = {}) {
     pill.classList.toggle('active', Number(pill.dataset.step) === stepNum);
   });
 
-  if (stepNum === 1) {
-    studio?.syncBackingStore();
-  }
-  if (stepNum === 2) {
-    renderer.syncBackingStore();
-    redrawArena();
-  }
   if (stepNum === 3 && !analysisCleared) {
     refreshAnalysis();
   }
@@ -611,11 +641,7 @@ function updateStepSummaries() {
 /* ------------------------------------------------------- per-step clear & reset */
 
 function cancelIfAnimating() {
-  if (cancelActiveAnimation) {
-    const cancel = cancelActiveAnimation;
-    cancelActiveAnimation = null;
-    cancel();
-  }
+  studio?.cancelAnimations();
 }
 
 function clearStep1() {
@@ -639,12 +665,11 @@ function clearStep2() {
   collectedShots = [];
   executedDesignMeta = null;
   batchSeq = 0;
-  arenaBatch = null;
+  studio?.clearBatch();
   analysisCleared = false;
   updateResultsCount();
   refreshSummary();
   refreshAnalysis();
-  showPreview();
   updateStepSummaries();
   setStatus('Step 2 execution results cleared.', 'info');
 }
@@ -698,6 +723,9 @@ function clearStep5() {
 function cleanSlate() {
   cancelIfAnimating();
 
+  // Standalone Catapult Studio
+  toggleStudioPanel(true);
+
   // Step 1
   document.getElementById('config-tbody').innerHTML = '';
   const ds = document.getElementById('design-select');
@@ -707,15 +735,16 @@ function cleanSlate() {
   syncModeButtons();
   codingWindowKey = 'screening';
   codingLevels = cloneCodingWindow('screening');
-  const panel = document.getElementById('factors-diagram-panel');
-  const toggleBtn = document.getElementById('toggle-factors-panel-btn');
+  const panel = document.getElementById('levels-panel');
+  const toggleBtn = document.getElementById('toggle-levels-btn');
   if (panel) panel.classList.remove('hidden');
   if (toggleBtn) {
-    toggleBtn.textContent = '📐 Hide Catapult Studio & Levels';
+    toggleBtn.textContent = '📐 Hide DOE Levels';
     toggleBtn.setAttribute('aria-expanded', 'true');
   }
   renderCodingLevelsTable();
   updateConfigTableHeaders();
+  studio?.setTarget(null);
   studio?.reset();
   if (studio) studio.setSlowMo(false);
   syncSlowMoButton(false);
@@ -741,7 +770,6 @@ function cleanSlate() {
   collectedShots = [];
   executedDesignMeta = null;
   batchSeq = 0;
-  arenaBatch = null;
   activeSeed = null;
   rng = Math.random;
 
@@ -900,82 +928,11 @@ function setStatus(message, tone = 'info') {
 
 /* ------------------------------------------------------- animation & arena */
 
-function computeMarkerStacks(shots, minGapPx = 30) {
-  const placed = shots
-    .map((shot, idx) => ({ idx, px: renderer.toPx(shot.distance) }))
-    .sort((a, b) => a.px - b.px);
-
-  const lastPxAtLevel = [];
-  const stacks = new Array(shots.length).fill(0);
-
-  for (const item of placed) {
-    let level = 0;
-    while (level < lastPxAtLevel.length && item.px - lastPxAtLevel[level] < minGapPx) {
-      level++;
-    }
-    lastPxAtLevel[level] = item.px;
-    stacks[item.idx] = level;
-  }
-  return stacks;
-}
-
-function redrawArena() {
-  if (arenaBatch) {
-    drawBatchResult(arenaBatch);
-    return;
-  }
-
-  const first = (readConfigs({ silent: true }) ?? [])[0];
-  const targetM = selectedTarget();
-  if (targetM !== null) renderer.fitToRange(targetM, 2);
-  else renderer.resetScale();
-  renderer.clear();
-
-  if (!first) {
-    renderer.drawBase(105);
-    renderer.drawArm(140, 3, true);
-    renderer.drawTargetMarker(targetM);
-    return;
-  }
-
-  const launch = calculateLaunch(
-    first.pullBackAngle, first.stopAngle, first.bungeePosition,
-    first.armHole, first.pinElevation
-  );
-  renderer.drawBase(launch.effectiveStopAngle);
-  renderer.drawArm(first.pullBackAngle, first.armHole, true);
-  renderer.drawTargetMarker(targetM);
-}
-
 function showPreview() {
-  cancelIfAnimating();
-  arenaBatch = null;
-  redrawArena();
-}
-
-function drawBatchResult(batch) {
-  const { shots, stopAngle, armHole } = batch;
-  const targetM = selectedTarget();
-
-  renderer.fitToRange(
-    Math.max(1, targetM ?? 0, ...shots.map(s => s.distance)),
-    Math.max(1, ...shots.map(s => apexHeight(s.launch)))
-  );
-  renderer.clear();
-  renderer.drawTargetMarker(targetM);
-  renderer.drawBase(stopAngle);
-  renderer.drawArm(stopAngle, armHole, false);
-
-  const stacks = computeMarkerStacks(shots);
-  shots.forEach((shot, i) => {
-    const arc = [];
-    for (let step = 0; step <= 60; step++) {
-      arc.push(trajectoryAt(shot.launch, (step / 60) * shot.launch.flightTime, shot.rangeScale));
-    }
-    renderer.drawTrajectory(arc, shot.color);
-    renderer.drawProjectile(shot.distance, 0, shot.color);
-    renderer.drawLandingMarker(shot.distance, `#${shot.config.id}`, shot.color, stacks[i]);
-  });
+  if (studio?.hasBatch()) {
+    cancelIfAnimating();
+    studio.clearBatch();
+  }
 }
 
 /* ----------------------------------- Step 1: X/Y diagram, levels & grid */
@@ -1021,16 +978,15 @@ function syncModeButtons() {
   }
 }
 
-function toggleFactorsPanel() {
-  const panel = document.getElementById('factors-diagram-panel');
-  const btn = document.getElementById('toggle-factors-panel-btn');
+function toggleLevelsPanel() {
+  const panel = document.getElementById('levels-panel');
+  const btn = document.getElementById('toggle-levels-btn');
   if (!panel) return;
   const hidden = panel.classList.toggle('hidden');
   if (btn) {
-    btn.textContent = hidden ? '📐 Show Catapult Studio & Levels' : '📐 Hide Catapult Studio & Levels';
+    btn.textContent = hidden ? '📐 Show DOE Levels' : '📐 Hide DOE Levels';
     btn.setAttribute('aria-expanded', String(!hidden));
   }
-  if (!hidden) studio?.syncBackingStore();
 }
 
 function updateConfigTableHeaders() {
@@ -1257,9 +1213,37 @@ function syncSlowMoButton(enabled) {
   btn.setAttribute('aria-pressed', String(Boolean(enabled)));
 }
 
+let lastStudioTelemetry = null;
+
 function renderStudioTelemetry(s, info = {}) {
+  lastStudioTelemetry = s ? { s, info } : lastStudioTelemetry;
+  refreshStudioTelemetry();
+}
+
+function refreshStudioTelemetry() {
   const el = document.getElementById('studio-telemetry');
-  if (!el || !s) return;
+  if (!el) return;
+  const batch = studio?.getBatchSummary();
+  if (batch) {
+    const targetChip = batch.targetM !== null
+      ? `<span class="tel-chip">Target <strong>${formatCompactNum(batch.targetM, 1)} m</strong></span>`
+      : '';
+    const dudChip = batch.dudCount > 0
+      ? `<span class="tel-chip tel-dud">${batch.dudCount} dud${batch.dudCount === 1 ? '' : 's'} (0 m)</span>`
+      : '';
+    el.innerHTML = `
+      <span class="tel-chip">Batch <strong>${batch.configCount} config${batch.configCount === 1 ? '' : 's'} &middot; ${batch.allCount} shot${batch.allCount === 1 ? '' : 's'}</strong></span>
+      <span class="tel-chip tel-y">Mean <strong>${batch.meanDist.toFixed(2)} m</strong></span>
+      <span class="tel-chip">Range <strong>${batch.minDist.toFixed(1)}&ndash;${batch.maxDist.toFixed(1)} m</strong></span>
+      ${targetChip}
+      ${dudChip}
+      <span class="tel-tip">Showing ${batch.shownCount} trajectory line${batch.shownCount === 1 ? '' : 's'} &middot; Click canvas or &times; Exit Batch View for interactive mode</span>
+    `;
+    return;
+  }
+
+  if (!lastStudioTelemetry?.s) return;
+  const { s, info = {} } = lastStudioTelemetry;
   const { launch, sigma, noiseScale = DEFAULT_NOISE_SCALE } = info;
   const yChip = launch?.valid
     ? `<span class="tel-chip tel-y">Ŷ <strong>${launch.distance.toFixed(2)} m</strong> &middot; &sigma; &plusmn;<strong>${sigma.toFixed(2)} m</strong></span>`
@@ -1299,7 +1283,9 @@ function addStudioSettingsToDesign() {
 function syncHighlightUI(id) {
   highlightedItem = id || 'all';
   document.querySelectorAll('.hl-pill[data-hl-btn]').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.hlBtn === highlightedItem);
+    const isActive = btn.dataset.hlBtn === highlightedItem;
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-pressed', String(isActive));
   });
   document.querySelectorAll('#coding-levels-tbody tr[data-factor-letter]').forEach(tr => {
     tr.classList.toggle('is-highlighted', tr.dataset.factorLetter === highlightedItem);
@@ -1310,6 +1296,10 @@ function syncHighlightUI(id) {
 function updateCallout() {
   const el = document.getElementById('factor-callout');
   if (!el) return;
+  if (studio?.hasBatch()) {
+    el.innerHTML = '<strong>DOE Batch View (Step 2 Execute):</strong> Showing trajectories from your latest run on the shared studio tape. Click <strong>&times; Exit Batch View</strong>, click the canvas, or click any factor pill A&ndash;E to return to interactive studio mode.';
+    return;
+  }
   if (highlightedItem === 'all') {
     el.innerHTML = '<strong>All factors (X) &rarr; Y:</strong> Click any factor pill A&ndash;E (or <strong>&#9654;</strong> below) to fire live <strong>&minus;1 vs +1 comparison shots</strong>, click <strong>&#128034; Slow-Mo</strong> to inspect release mechanics at 0.5&times;, click <strong>&#9654; Demo Tour</strong>, or drag any handle directly on the catapult.';
     return;
@@ -1855,7 +1845,7 @@ async function handleCsvFileImport(e) {
 function handleGlobalStep1Paste(e) {
   if (document.getElementById('step-1')?.classList.contains('collapsed')) return;
   if (e.target === document.getElementById('paste-textarea')) return;
-  if (e.target?.closest?.('#factors-diagram-panel, #step-2, #step-3, #step-4, #step-5')) return;
+  if (e.target?.closest?.('#studio-section, #levels-panel, #step-2, #step-3, #step-4, #step-5')) return;
 
   const pasteData = e.clipboardData?.getData('text');
   if (!pasteData || !/[\r\n\t,;]/.test(pasteData)) return;
@@ -1930,8 +1920,6 @@ function readConfigs({ silent = false } = {}) {
 /* ---------------------------------------------------------- Step 2: Execute */
 
 function runBatch() {
-  cancelIfAnimating();
-
   const configs = readConfigs();
   if (!configs) return;
   if (configs.length === 0) {
@@ -1957,9 +1945,10 @@ function runBatch() {
   const replicates = clamp(parseInt(repInput?.value, 10) || 1, 1, 30);
   if (repInput) repInput.value = replicates;
 
+  cancelIfAnimating();
+
   const launchBtn = document.getElementById('launch-btn');
   launchBtn.disabled = true;
-  arenaBatch = null;
   batchSeq++;
   analysisCleared = false;
 
@@ -1989,11 +1978,7 @@ function runBatch() {
         sigma,
         noiseScale,
         distance,
-        color: RUN_COLORS[idx % RUN_COLORS.length],
-        rangeScale: shotLaunch.distance > shotLaunch.releaseX
-          ? (distance - shotLaunch.releaseX) / (shotLaunch.distance - shotLaunch.releaseX)
-          : 1,
-        trail: []
+        color: RUN_COLORS[idx % RUN_COLORS.length]
       });
     }
   });
@@ -2030,10 +2015,38 @@ function runBatch() {
   setStatus(message, duds ? 'error' : (configs.clampedCount > 0 ? 'warning' : 'success'));
 
   const skipAnim = Boolean(document.getElementById('skip-anim-input')?.checked);
-  if (skipAnim) {
-    showBatchInstant(shots, () => { launchBtn.disabled = false; });
+  const live = shots.filter(s => s.distance > 0);
+  const animated = pickAnimatedShots(live);
+  const allDists = shots.map(s => s.distance);
+  const summary = {
+    meanDist: allDists.length ? allDists.reduce((a, b) => a + b, 0) / allDists.length : 0,
+    minDist: allDists.length ? Math.min(...allDists) : 0,
+    maxDist: allDists.length ? Math.max(...allDists) : 0,
+    dudCount: shots.length - live.length
+  };
+  if (animated.length === 0) {
+    studio?.cancelAnimations();
+    studio?.clearBatch();
+    launchBtn.disabled = false;
+  } else if (skipAnim) {
+    studio?.showBatch(animated, {
+      targetM: selectedTarget(),
+      totalShots: shots.length,
+      configCount: configs.length,
+      summary
+    });
+    launchBtn.disabled = false;
+  } else if (studio) {
+    ensureStudioVisible({ scroll: true });
+    studio.animateBatch(animated, {
+      targetM: selectedTarget(),
+      totalShots: shots.length,
+      configCount: configs.length,
+      summary,
+      onComplete: () => { launchBtn.disabled = false; }
+    });
   } else {
-    animateShots(shots, () => { launchBtn.disabled = false; });
+    launchBtn.disabled = false;
   }
 }
 
@@ -2066,118 +2079,6 @@ function pickAnimatedShots(live) {
     seen.add(key);
     return true;
   });
-}
-
-function showBatchInstant(shots, onComplete) {
-  const live = shots.filter(s => s.distance > 0);
-  const animated = pickAnimatedShots(live);
-  if (animated.length === 0) {
-    showPreview();
-    onComplete();
-    return;
-  }
-  const stopAngle = shots.reduce((sum, s) => sum + s.launch.effectiveStopAngle, 0) / shots.length;
-  const armHole = shots[0]?.config.armHole ?? 3;
-  arenaBatch = { shots: animated, stopAngle, armHole };
-  redrawArena();
-  onComplete();
-}
-
-function animateShots(shots, onComplete) {
-  const live = shots.filter(s => s.distance > 0);
-  const animated = pickAnimatedShots(live);
-
-  const stopAngle = shots.length
-    ? shots.reduce((sum, s) => sum + s.launch.effectiveStopAngle, 0) / shots.length
-    : 105;
-  const armHole = shots[0]?.config.armHole ?? 3;
-
-  if (animated.length === 0) {
-    showPreview();
-    onComplete();
-    return;
-  }
-
-  const batch = { shots: animated, stopAngle, armHole };
-  const targetM = selectedTarget();
-  let finished = false;
-  let rafId = null;
-
-  function finish() {
-    if (finished) return;
-    finished = true;
-    clearTimeout(watchdog);
-    if (rafId !== null) cancelAnimationFrame(rafId);
-    cancelActiveAnimation = null;
-    arenaBatch = batch;
-    redrawArena();
-    onComplete();
-  }
-
-  function cancel() {
-    if (finished) return;
-    finished = true;
-    clearTimeout(watchdog);
-    if (rafId !== null) cancelAnimationFrame(rafId);
-    cancelActiveAnimation = null;
-    onComplete();
-  }
-
-  cancelActiveAnimation = cancel;
-
-  renderer.fitToRange(
-    Math.max(1, targetM ?? 0, ...animated.map(s => s.distance)),
-    Math.max(1, ...animated.map(s => apexHeight(s.launch)))
-  );
-  const stacks = computeMarkerStacks(animated);
-
-  const startAngle = Math.max(...animated.map(s => s.config.pullBackAngle));
-  const flightMs = Math.max(...animated.map(s => s.launch.flightTime)) * 1000 * FLIGHT_TIME_SCALE;
-  const watchdog = setTimeout(finish, SWING_MS + flightMs + 1500);
-
-  let startTime = null;
-
-  function frame(timestamp) {
-    if (finished) return;
-    if (startTime === null) startTime = timestamp;
-    const elapsed = timestamp - startTime;
-
-    renderer.clear();
-    renderer.drawTargetMarker(targetM);
-    renderer.drawBase(stopAngle);
-
-    if (elapsed < SWING_MS) {
-      const progress = (elapsed / SWING_MS) ** 2.5;
-      renderer.drawArm(startAngle - (startAngle - stopAngle) * progress, armHole, true);
-      rafId = requestAnimationFrame(frame);
-      return;
-    }
-
-    renderer.drawArm(stopAngle, armHole, false);
-
-    const simTime = (elapsed - SWING_MS) / (1000 * FLIGHT_TIME_SCALE);
-    let allLanded = true;
-
-    animated.forEach((shot, i) => {
-      const landed = simTime >= shot.launch.flightTime;
-      const point = trajectoryAt(shot.launch, landed ? shot.launch.flightTime : simTime, shot.rangeScale);
-
-      shot.trail.push(point);
-      renderer.drawTrajectory(shot.trail, shot.color);
-      renderer.drawProjectile(point.x, point.y, shot.color);
-
-      if (landed) {
-        renderer.drawLandingMarker(shot.distance, `#${shot.config.id}`, shot.color, stacks[i]);
-      } else {
-        allLanded = false;
-      }
-    });
-
-    if (allLanded) finish();
-    else rafId = requestAnimationFrame(frame);
-  }
-
-  rafId = requestAnimationFrame(frame);
 }
 
 /* ----------------------------------------------------- results summary tabs */

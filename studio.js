@@ -99,7 +99,8 @@ export class CatapultStudio {
     getNoiseScale,
     onHighlightChange,
     onSettingsChange,
-    onTourStateChange
+    onTourStateChange,
+    onBatchStateChange
   } = {}) {
     this.canvas = document.getElementById(canvasId);
     this.ctx = this.canvas?.getContext('2d') ?? null;
@@ -108,6 +109,7 @@ export class CatapultStudio {
     this.onHighlightChange = onHighlightChange ?? (() => {});
     this.onSettingsChange = onSettingsChange ?? (() => {});
     this.onTourStateChange = onTourStateChange ?? (() => {});
+    this.onBatchStateChange = onBatchStateChange ?? (() => {});
 
     this.defaultWidth = Number(this.canvas?.getAttribute('width')) || 1040;
     this.defaultHeight = Number(this.canvas?.getAttribute('height')) || 410;
@@ -149,6 +151,12 @@ export class CatapultStudio {
     this.comparisonShots = [];
     this.comparisonBadge = null;
     this.welcomeTimer = null;
+
+    // Unified Step 2 DOE batch execution overlay & optional target marker.
+    this.targetM = null;
+    this.batchState = null;
+    this.batchWatchdog = null;
+    this.batchCancelCb = null;
 
     if (this.canvas) {
       this.#bindPointerEvents();
@@ -303,6 +311,10 @@ export class CatapultStudio {
       if (c.distance) maxM = Math.max(maxM, c.distance + 1.5);
     }
     if (this.activeFlight?.distance) maxM = Math.max(maxM, this.activeFlight.distance + 1.5);
+    if (this.targetM !== null) maxM = Math.max(maxM, this.targetM + 1.5);
+    if (this.batchState?.scaleMaxDist ?? this.batchState?.maxDist) {
+      maxM = Math.max(maxM, (this.batchState.scaleMaxDist ?? this.batchState.maxDist) + 1.5);
+    }
     return Math.max(12, Math.ceil((maxM + 1.5) / 2) * 2);
   }
 
@@ -317,7 +329,7 @@ export class CatapultStudio {
   }
 
   /** Computes pixel coordinates along a physics trajectory anchored at release cup -> tape landing. */
-  #projectTrajectory(L, launch, rangeScale, targetDistance, samples = 48, armHoleOverride = null) {
+  #projectTrajectory(L, launch, targetDistance, samples = 48, armHoleOverride = null) {
     const effStop = launch.effectiveStopAngle || effectiveStopAngle(this.settings.stopAngle, this.settings.pinElevation);
     const cupR = L.holeR(armHoleOverride ?? this.settings.armHole);
     const [relSX, relSY] = L.pt(cupR, effStop);
@@ -434,7 +446,7 @@ export class CatapultStudio {
       this.burstSummary = null;
       if (source === 'drag' || source === 'external') this.lastShot = null;
     }
-    if (snapScale) this.#snapScale();
+    if (snapScale || (source !== 'drag' && !this.activeAnimKind)) this.#snapScale();
     else this.#stepScaleSmooth();
     this.#notifySettings(source);
     this.draw();
@@ -459,6 +471,7 @@ export class CatapultStudio {
 
   syncToCodingWindow({ resetToCentre = false } = {}) {
     if (resetToCentre) {
+      if (this.batchState) this.clearBatch({ redraw: false });
       this.cancelAnimations();
       this.settings = this.#centreFromLevels();
       this.armAngleDeg = this.settings.pullBackAngle;
@@ -479,9 +492,272 @@ export class CatapultStudio {
     this.draw();
   }
 
+  setTarget(targetM) {
+    this.targetM = Number.isFinite(targetM) && targetM > 0 ? targetM : null;
+    this.#snapScale();
+    this.draw();
+  }
+
+  hasBatch() {
+    return Boolean(this.batchState);
+  }
+
+  getBatchSummary() {
+    const b = this.batchState;
+    if (!b) return null;
+    return {
+      configCount: b.configCount,
+      allCount: b.allCount,
+      shownCount: b.shots.length,
+      meanDist: b.meanDist,
+      minDist: b.minDist,
+      maxDist: b.maxDist,
+      dudCount: b.dudCount,
+      targetM: this.targetM
+    };
+  }
+
+  clearBatch({ redraw = true } = {}) {
+    const hadBatch = Boolean(this.batchState);
+    if (this.batchWatchdog !== null) {
+      clearTimeout(this.batchWatchdog);
+      this.batchWatchdog = null;
+    }
+    if (this.activeAnimKind === 'batch' && this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+      this.activeAnimKind = null;
+    }
+    if (this.batchCancelCb) {
+      const cb = this.batchCancelCb;
+      this.batchCancelCb = null;
+      cb();
+    }
+    this.batchState = null;
+    this.armAngleDeg = this.settings.pullBackAngle;
+    this.ballInCup = true;
+    this.armTrailAngles = [];
+    this.bandVibration = 0;
+    this.stopImpactFlash = 0;
+    this.shotPhase = null;
+    if (hadBatch) this.onBatchStateChange(false);
+    if (redraw) {
+      this.#snapScale();
+      this.draw();
+    }
+  }
+
+  #buildBatchState(live, { targetM, totalShots, configCount, summary, phase, simTime }) {
+    const dists = live.map(s => s.distance);
+    const meanDist = Number.isFinite(summary?.meanDist)
+      ? summary.meanDist
+      : dists.reduce((a, b) => a + b, 0) / dists.length;
+    const minDist = Number.isFinite(summary?.minDist) ? summary.minDist : Math.min(...dists);
+    const maxDist = Number.isFinite(summary?.maxDist) ? summary.maxDist : Math.max(...dists);
+    const scaleMaxDist = Math.max(maxDist, ...dists);
+    const dudCount = Number.isFinite(summary?.dudCount)
+      ? summary.dudCount
+      : Math.max(0, totalShots - live.length);
+    const baseStopAngle = live.reduce((sum, s) => sum + (s.config?.stopAngle ?? 105), 0) / live.length;
+    const stopAngle = live.reduce((sum, s) => sum + s.launch.effectiveStopAngle, 0) / live.length;
+    const bungeePosition = live.reduce((sum, s) => sum + (s.config?.bungeePosition ?? 3), 0) / live.length;
+    const armHole = live[0]?.config?.armHole ?? 3;
+    const maxFlightTime = Math.max(0.05, ...live.map(s => s.launch.flightTime));
+    const startAngle = Math.max(...live.map(s => s.config?.pullBackAngle ?? this.settings.pullBackAngle));
+    return {
+      shots: live,
+      allCount: totalShots,
+      configCount,
+      meanDist,
+      minDist,
+      maxDist,
+      scaleMaxDist,
+      dudCount,
+      startAngle,
+      baseStopAngle,
+      stopAngle,
+      bungeePosition,
+      armHole,
+      phase,
+      simTime: simTime ?? maxFlightTime,
+      maxFlightTime
+    };
+  }
+
+  showBatch(shots, { targetM = this.targetM, totalShots = shots.length, configCount = shots.length, summary = null } = {}) {
+    this.stopTour();
+    this.cancelAnimations();
+    this.targetM = Number.isFinite(targetM) && targetM > 0 ? targetM : null;
+    const live = (shots ?? []).filter(s => s && s.distance > 0 && s.launch?.valid);
+    if (live.length === 0) {
+      this.clearBatch({ redraw: true });
+      return;
+    }
+    this.lastShot = null;
+    this.burstShots = [];
+    this.burstSummary = null;
+    this.comparisonShots = [];
+    this.comparisonBadge = null;
+    this.batchState = this.#buildBatchState(live, {
+      targetM: this.targetM,
+      totalShots,
+      configCount,
+      summary,
+      phase: 'settled'
+    });
+    this.armAngleDeg = this.batchState.stopAngle;
+    this.ballInCup = false;
+    this.armTrailAngles = [];
+    this.#snapScale();
+    this.onBatchStateChange(true);
+    this.draw();
+  }
+
+  animateBatch(shots, {
+    targetM = this.targetM,
+    totalShots = shots.length,
+    configCount = shots.length,
+    summary = null,
+    onComplete = null
+  } = {}) {
+    this.stopTour();
+    this.cancelAnimations();
+    this.targetM = Number.isFinite(targetM) && targetM > 0 ? targetM : null;
+    const live = (shots ?? []).filter(s => s && s.distance > 0 && s.launch?.valid);
+    if (live.length === 0) {
+      this.clearBatch({ redraw: true });
+      onComplete?.();
+      return;
+    }
+
+    this.lastShot = null;
+    this.burstShots = [];
+    this.burstSummary = null;
+    this.comparisonShots = [];
+    this.comparisonBadge = null;
+    this.batchState = this.#buildBatchState(live, {
+      targetM: this.targetM,
+      totalShots,
+      configCount,
+      summary,
+      phase: 'swing',
+      simTime: 0
+    });
+    const { startAngle, stopAngle, maxFlightTime } = this.batchState;
+    this.#snapScale();
+    this.onBatchStateChange(true);
+
+    if (this.#reducedMotion()) {
+      this.batchState.phase = 'settled';
+      this.batchState.simTime = maxFlightTime;
+      this.armAngleDeg = stopAngle;
+      this.ballInCup = false;
+      this.draw();
+      onComplete?.();
+      return;
+    }
+
+    const speedMul = this.slowMo ? 2.0 : 1.0;
+    const swingMs = 420 * speedMul;
+    const flightMs = clamp(maxFlightTime * 950, 750, 1500) * speedMul;
+    this.activeAnimKind = 'batch';
+    this.ballInCup = true;
+    this.armAngleDeg = startAngle;
+    this.armTrailAngles = [];
+
+    let finished = false;
+    let t0 = null;
+
+    const cleanup = () => {
+      if (this.batchWatchdog !== null) {
+        clearTimeout(this.batchWatchdog);
+        this.batchWatchdog = null;
+      }
+      if (this.rafId !== null) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+      this.batchCancelCb = null;
+      this.activeAnimKind = null;
+    };
+
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      if (this.batchState) {
+        this.batchState.phase = 'settled';
+        this.batchState.simTime = maxFlightTime;
+      }
+      this.armAngleDeg = stopAngle;
+      this.ballInCup = false;
+      this.armTrailAngles = [];
+      this.stopImpactFlash = 0;
+      this.bandVibration = 0;
+      this.draw();
+      onComplete?.();
+    };
+
+    const cancel = () => {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      onComplete?.();
+    };
+
+    this.batchCancelCb = cancel;
+    this.batchWatchdog = setTimeout(finish, swingMs + flightMs + 1500);
+
+    const frame = ts => {
+      if (finished || !this.batchState) return;
+      if (t0 === null) t0 = ts;
+      const elapsed = ts - t0;
+
+      if (elapsed < swingMs) {
+        const u = clamp(elapsed / swingMs, 0, 1);
+        const eased = easeInCubic(u);
+        this.armAngleDeg = startAngle + (stopAngle - startAngle) * eased;
+        this.armTrailAngles.push(this.armAngleDeg);
+        if (this.armTrailAngles.length > 7) this.armTrailAngles.shift();
+        this.batchState.phase = 'swing';
+        this.ballInCup = true;
+        this.draw();
+        this.rafId = requestAnimationFrame(frame);
+        return;
+      }
+
+      if (this.batchState.phase === 'swing') {
+        this.batchState.phase = 'flight';
+        this.armAngleDeg = stopAngle;
+        this.ballInCup = false;
+        this.stopImpactFlash = 1;
+        this.bandVibration = 1;
+      }
+
+      const fElapsed = elapsed - swingMs;
+      const frac = clamp(fElapsed / flightMs, 0, 1);
+      this.batchState.simTime = frac * maxFlightTime;
+      this.stopImpactFlash = Math.max(0, this.stopImpactFlash - 0.08);
+      this.bandVibration = Math.max(0, this.bandVibration - 0.04);
+      this.bandPhase += 0.65;
+      if (frac > 0.25) this.armTrailAngles = [];
+      this.draw();
+
+      if (frac >= 1) {
+        finish();
+      } else {
+        this.rafId = requestAnimationFrame(frame);
+      }
+    };
+
+    this.rafId = requestAnimationFrame(frame);
+  }
+
   setHighlighted(id, { animate = false } = {}) {
     const valid = ['all', 'A', 'B', 'C', 'D', 'E', 'Y'];
     const next = valid.includes(id) ? id : 'all';
+    const hadBatch = Boolean(this.batchState);
+    if (hadBatch) this.clearBatch({ redraw: false });
     if (this.tourActive && !animate) this.stopTour();
     if (next === 'all') {
       this.stopTour();
@@ -497,21 +773,36 @@ export class CatapultStudio {
       else this.animateFactor(next);
       return;
     }
+    if (hadBatch) this.#snapScale();
     this.draw();
   }
 
-  cancelAnimations() {
+  cancelAnimations({ keepTour = false } = {}) {
+    if (!keepTour) this.stopTour();
     if (this.welcomeTimer !== null) {
       clearTimeout(this.welcomeTimer);
       this.welcomeTimer = null;
+    }
+    if (this.batchWatchdog !== null) {
+      clearTimeout(this.batchWatchdog);
+      this.batchWatchdog = null;
     }
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
-    if (this.tourTimer !== null) {
+    if (!keepTour && this.tourTimer !== null) {
       clearTimeout(this.tourTimer);
       this.tourTimer = null;
+    }
+    if (this.batchCancelCb) {
+      const cb = this.batchCancelCb;
+      this.batchCancelCb = null;
+      cb();
+    }
+    if (this.batchState && this.batchState.phase !== 'settled') {
+      this.batchState = null;
+      this.onBatchStateChange(false);
     }
     const wasSweep = this.activeAnimKind === 'sweep';
     if (wasSweep && this.sweepRestore) {
@@ -548,6 +839,7 @@ export class CatapultStudio {
       clearTimeout(this.welcomeTimer);
       this.welcomeTimer = null;
     }
+    if (this.batchState) this.clearBatch({ redraw: false });
     if (this.tourActive) {
       this.stopTour();
       this.cancelAnimations();
@@ -601,6 +893,7 @@ export class CatapultStudio {
   /** Animates real Low (-1) vs. High (+1) comparison launches for one factor across its DOE window. */
   animateFactor(letter, onDone = null, { keepTour = false } = {}) {
     if (!keepTour) this.stopTour();
+    if (this.batchState) this.clearBatch({ redraw: false });
     const meta = FACTOR_META[letter];
     if (!meta) return;
     const f = this.getCodingLevels().find(item => item.letter === letter);
@@ -609,7 +902,7 @@ export class CatapultStudio {
     const high = f ? f.high : b.max;
     const centre = clamp((low + high) / 2, b.min, b.max);
 
-    this.cancelAnimations();
+    this.cancelAnimations({ keepTour });
     this.burstShots = [];
     this.burstSummary = null;
     this.comparisonShots = [];
@@ -861,6 +1154,7 @@ export class CatapultStudio {
   /** Fires one physical shot with a 5-stage launch sequence: load -> swing -> release -> strobe flight -> bounce & loupe. */
   fireTestShot({ stochastic = true, onDone = null, keepTour = false, keepComparison = false } = {}) {
     if (!keepTour) this.stopTour();
+    if (this.batchState) this.clearBatch({ redraw: false });
     this.cancelAnimations();
     this.burstShots = [];
     this.burstSummary = null;
@@ -1086,7 +1380,8 @@ export class CatapultStudio {
   /** Fires a rapid stochastic burst (default 5 shots) to make σ scatter tangible on the measuring tape. */
   runYBurst(count = 5, onDone = null, { keepTour = false } = {}) {
     if (!keepTour) this.stopTour();
-    this.cancelAnimations();
+    if (this.batchState) this.clearBatch({ redraw: false });
+    this.cancelAnimations({ keepTour });
     this.highlighted = 'Y';
     this.onHighlightChange('Y');
     this.burstShots = [];
@@ -1137,7 +1432,7 @@ export class CatapultStudio {
     this.activeAnimKind = 'burst';
     const effStop = effectiveStopAngle(this.settings.stopAngle, this.settings.pinElevation);
     const startAngle = this.settings.pullBackAngle;
-    const perShotMs = 340;
+    const perShotMs = 340 * (this.slowMo ? 2.0 : 1.0);
     const startTs = performance.now();
     this.#snapScale();
 
@@ -1199,6 +1494,8 @@ export class CatapultStudio {
   reset() {
     this.stopTour();
     this.cancelAnimations();
+    this.clearBatch({ redraw: false });
+    this.targetM = null;
     this.highlighted = 'all';
     this.hovered = null;
     this.dragging = null;
@@ -1283,6 +1580,11 @@ export class CatapultStudio {
   #bindPointerEvents() {
     this.canvas.addEventListener('pointerdown', e => {
       if (e.button !== 0) return;
+      if (this.batchState) {
+        e.preventDefault();
+        this.clearBatch();
+        return;
+      }
       const { x, y } = this.#pointerPos(e);
       const hit = this.#hitTest(x, y);
       if (!hit) return;
@@ -1303,6 +1605,11 @@ export class CatapultStudio {
     });
 
     this.canvas.addEventListener('pointermove', e => {
+      if (this.batchState) {
+        if (this.hovered !== null) this.hovered = null;
+        this.canvas.style.cursor = 'pointer';
+        return;
+      }
       const { x, y } = this.#pointerPos(e);
       if (this.dragging) {
         this.#applyDrag(this.dragging, x, y);
@@ -1333,6 +1640,7 @@ export class CatapultStudio {
     });
 
     this.canvas.addEventListener('dblclick', e => {
+      if (this.batchState) return;
       const { x, y } = this.#pointerPos(e);
       if (this.#hitTest(x, y) === 'A' || this.#hitTest(x, y) === 'D') {
         this.fireTestShot({ stochastic: true });
@@ -1401,6 +1709,27 @@ export class CatapultStudio {
     // 2. Yellow steel measuring tape + 3D housing at 0 m.
     this.#drawMeasuringTape(ctx, L, p, nominal, sigma);
 
+    // 2b. Optional Step 2 target marker line on the shared tape.
+    this.#drawTargetMarker(ctx, L, p);
+
+    const batch = this.batchState;
+    if (batch) {
+      // 3. Mechanical catapult posed at the batch's mean stop angle, bungee & arm hole.
+      this.#drawFrameAndProtractor(ctx, L, p, levels, 'all', { stopAngleOverride: batch.baseStopAngle });
+      this.#drawBaseAndTower(ctx, L, p, levels, 0, 'all');
+      if (batch.phase === 'swing') {
+        this.#drawMotionAndGhostArm(ctx, L, p);
+      }
+      this.#drawArmAndCup(ctx, L, p, levels, 'all', { armHoleOverride: batch.armHole });
+      this.#drawBungeeCord(ctx, L, p, levels, 'all', { bungeeOverride: batch.bungeePosition });
+      this.#drawPinsAndPivot(ctx, L, p, levels, batch.stopAngle, 'all', { stopAngleOverride: batch.baseStopAngle });
+
+      // 4. Unified DOE batch trajectories, flying/landed balls, stacked #id flags & HUD.
+      this.#drawBatchOverlay(ctx, L, p, batch);
+      this.#drawBatchHud(ctx, L, p, batch);
+      return;
+    }
+
     // 3. Predicted Y ± 2σ ghost arc, Gaussian bell curve & burst shots.
     this.#drawPredictionsAndBursts(ctx, L, p, nominal, sigma, isDimmed('Y'));
 
@@ -1437,6 +1766,169 @@ export class CatapultStudio {
     // 11. Top-right Telemetry HUD card & top-left 4-stage Physics Chain Pill.
     this.#drawTelemetryHud(ctx, L, p, nominal, sigma);
     this.#drawPhysicsPhasePill(ctx, L, p);
+  }
+
+  #drawTargetMarker(ctx, L, p) {
+    if (!(this.targetM > 0)) return;
+    const tx = L.xFromMeters(this.targetM);
+    if (tx < L.cx + 4 || tx > L.tapeEndX) return;
+    ctx.save();
+    const label = `Target ${fmtNum(this.targetM, 1)} m`;
+    ctx.font = '700 9.5px Inter, system-ui, sans-serif';
+    const tw = ctx.measureText(label).width + 14;
+    const hudLeft = this.batchState ? (L.W - 262 - 8) : (L.W - 224);
+    const underHud = (tx + tw / 2 > hudLeft) || (hudLeft - tw < L.cx + 42);
+    const by = underHud ? (this.batchState ? 76 : 98) : 44;
+    const maxBx = underHud ? (L.tapeEndX - tw) : Math.max(L.cx + 42, hudLeft - tw);
+    const bx = clamp(tx - tw / 2, L.cx + 42, Math.max(L.cx + 42, maxBx));
+
+    ctx.strokeStyle = p.warning;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(tx, by + 20);
+    ctx.lineTo(tx, L.groundY + 24);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = p.badgeBg;
+    ctx.strokeStyle = p.warning;
+    ctx.lineWidth = 1.3;
+    roundRectPath(ctx, bx, by, tw, 18, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = p.warningText;
+    ctx.fillText(label, bx + tw / 2, by + 12.2);
+    ctx.restore();
+  }
+
+  #drawBatchOverlay(ctx, L, p, batch) {
+    if (batch.phase === 'swing') return;
+
+    const landedGroups = new Map();
+    batch.shots.forEach((shot, idx) => {
+      const proj = this.#projectTrajectory(L, shot.launch, shot.distance, 48, shot.config?.armHole ?? batch.armHole);
+      const flightTime = Math.max(1e-4, shot.launch.flightTime);
+      const landed = batch.phase === 'settled' || batch.simTime >= flightTime;
+      const frac = landed ? 1 : clamp(batch.simTime / flightTime, 0, 1);
+      const maxIdx = Math.floor(frac * (proj.pts.length - 1));
+
+      ctx.save();
+      ctx.strokeStyle = shot.color || p.accent;
+      ctx.lineWidth = batch.shots.length > 10 ? 1.85 : 2.3;
+      ctx.globalAlpha = batch.shots.length > 12 ? 0.72 : 0.88;
+      ctx.beginPath();
+      ctx.moveTo(proj.pts[0].x, proj.pts[0].y);
+      for (let i = 1; i <= maxIdx; i++) ctx.lineTo(proj.pts[i].x, proj.pts[i].y);
+      const head = proj.atProgress(frac);
+      ctx.lineTo(head.x, head.y);
+      ctx.stroke();
+
+      ctx.globalAlpha = 1;
+      if (landed) {
+        const lx = proj.landSX;
+        const ly = proj.landSY;
+        this.#drawBall(ctx, lx, ly, batch.shots.length > 12 ? 4.4 : 5.2, shot.color || p.accent, '#ffffff', shot.color || p.accent);
+        const idKey = String(shot.config?.id ?? idx + 1);
+        if (!landedGroups.has(idKey)) landedGroups.set(idKey, []);
+        landedGroups.get(idKey).push({ px: lx, stemFromY: ly, color: shot.color || p.accent, id: idKey });
+      } else {
+        this.#drawBall(ctx, head.x, head.y, 5.5, shot.color || p.accent, '#ffffff', shot.color || p.accent);
+      }
+      ctx.restore();
+    });
+
+    if (landedGroups.size === 0) return;
+
+    // Group repeated shots from the same config ID into one flag (e.g. Lab 0 #1 (×20)) to avoid label pile-ups.
+    const flags = [];
+    for (const [id, items] of landedGroups.entries()) {
+      if (items.length > 1) {
+        const meanPx = items.reduce((s, it) => s + it.px, 0) / items.length;
+        const minY = Math.min(...items.map(it => it.stemFromY));
+        flags.push({ px: meanPx, stemFromY: minY, color: items[0].color, label: `#${id} (×${items.length})` });
+      } else {
+        flags.push({ px: items[0].px, stemFromY: items[0].stemFromY, color: items[0].color, label: `#${id}` });
+      }
+    }
+
+    flags.sort((a, b) => a.px - b.px);
+    const lastPxAtLevel = [];
+    const stacks = new Array(flags.length).fill(0);
+    flags.forEach((f, idx) => {
+      let level = 0;
+      while (level < lastPxAtLevel.length && f.px - lastPxAtLevel[level] < 40) level++;
+      lastPxAtLevel[level] = f.px;
+      stacks[idx] = level;
+    });
+
+    flags.forEach((f, idx) => {
+      const level = stacks[idx];
+      const flagY = L.groundY - 30 - Math.min(level, 7) * 17;
+      ctx.save();
+      ctx.strokeStyle = f.color;
+      ctx.lineWidth = 1.1;
+      ctx.globalAlpha = 0.65;
+      ctx.beginPath();
+      ctx.moveTo(f.px, f.stemFromY);
+      ctx.lineTo(f.px, flagY + 13);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      ctx.font = '700 8.5px Inter, system-ui, sans-serif';
+      const tw = Math.max(20, ctx.measureText(f.label).width + 8);
+      const fx = clamp(f.px - tw / 2, 6, L.W - tw - 6);
+      ctx.fillStyle = p.badgeBg;
+      ctx.strokeStyle = f.color;
+      ctx.lineWidth = 1;
+      roundRectPath(ctx, fx, flagY, tw, 13, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = p.textPrimary;
+      ctx.fillText(f.label, fx + tw / 2, flagY + 9.4);
+      ctx.restore();
+    });
+  }
+
+  #drawBatchHud(ctx, L, p, batch) {
+    const w = 248;
+    const h = 58;
+    const x = L.W - w - 14;
+    const y = 12;
+
+    ctx.save();
+    ctx.fillStyle = p.badgeBg;
+    ctx.strokeStyle = p.accent;
+    ctx.lineWidth = 1.25;
+    roundRectPath(ctx, x, y, w, h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.font = '700 9.6px Inter, system-ui, sans-serif';
+    ctx.fillStyle = p.isLight ? p.accentStrong : p.accent;
+    ctx.fillText(
+      `DOE BATCH · ${batch.configCount} config${batch.configCount === 1 ? '' : 's'} · ${batch.allCount} shot${batch.allCount === 1 ? '' : 's'}`,
+      x + 11, y + 17
+    );
+
+    ctx.font = '700 12px Inter, system-ui, sans-serif';
+    ctx.fillStyle = p.textPrimary;
+    ctx.fillText(`Mean ${batch.meanDist.toFixed(2)} m`, x + 11, y + 35);
+    ctx.textAlign = 'right';
+    ctx.font = '600 10px Inter, system-ui, sans-serif';
+    ctx.fillStyle = p.textSecondary;
+    ctx.fillText(`${batch.minDist.toFixed(1)}–${batch.maxDist.toFixed(1)} m`, x + w - 11, y + 35);
+
+    ctx.textAlign = 'left';
+    ctx.font = '500 9.1px Inter, system-ui, sans-serif';
+    ctx.fillStyle = p.textSecondary;
+    const targetBit = this.targetM !== null ? ` · Target ${fmtNum(this.targetM, 1)} m` : '';
+    const statusBit = batch.phase === 'swing' ? 'Launching…' : batch.phase === 'flight' ? 'In flight…' : `${batch.shots.length} trajectory line${batch.shots.length === 1 ? '' : 's'} shown`;
+    ctx.fillText(`${statusBit}${targetBit}`, x + 11, y + 49);
+    ctx.restore();
   }
 
   #drawMeasuringTape(ctx, L, p, nominal, sigma) {
@@ -1507,12 +1999,15 @@ export class CatapultStudio {
     ctx.arc(hx + 13, hy + 12, 4.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // Dimension arrow beneath tape from 0 m to target Y (nominal or last landed shot).
-    const refM = this.lastShot ? this.lastShot.distance : (nominal.valid ? nominal.distance : null);
+    // Dimension arrow beneath tape from 0 m to batch mean (in Batch View) or target Y (nominal / last shot).
+    const batch = this.batchState;
+    const refM = batch
+      ? batch.meanDist
+      : (this.lastShot ? this.lastShot.distance : (nominal.valid ? nominal.distance : null));
     if (refM !== null && refM > 0.2) {
       const x2 = clamp(L.xFromMeters(refM), L.cx + 12, L.tapeEndX);
       const ay = tapeY + tapeH + 16;
-      const color = this.lastShot ? p.success : p.accent;
+      const color = batch ? p.accent : (this.lastShot ? p.success : p.accent);
       ctx.strokeStyle = color;
       ctx.fillStyle = color;
       ctx.lineWidth = 1.8;
@@ -1533,12 +2028,20 @@ export class CatapultStudio {
       ctx.closePath();
       ctx.fill();
 
-      const label = this.lastShot
-        ? `Y = ${this.lastShot.distance.toFixed(2)} m (nominal Ŷ = ${nominal.distance.toFixed(2)} m)`
-        : `Ŷ = ${nominal.distance.toFixed(2)} m  ±  σ ${sigma.toFixed(2)} m  (distance from pivot)`;
+      let label = batch
+        ? `Batch mean = ${batch.meanDist.toFixed(2)} m  (${batch.minDist.toFixed(1)}–${batch.maxDist.toFixed(1)} m · distance from pivot)`
+        : this.lastShot
+          ? `Y = ${this.lastShot.distance.toFixed(2)} m (nominal Ŷ = ${nominal.distance.toFixed(2)} m)`
+          : `Ŷ = ${nominal.distance.toFixed(2)} m  ±  σ ${sigma.toFixed(2)} m  (distance from pivot)`;
       ctx.font = '700 11px Inter, system-ui, sans-serif';
-      const midX = clamp((L.cx + x2) / 2, L.cx + 95, L.tapeEndX - 115);
-      ctx.fillStyle = this.lastShot ? p.successText : p.textPrimary;
+      if (batch && ctx.measureText(label).width > L.W - 20) {
+        label = `Batch mean = ${batch.meanDist.toFixed(2)} m (${batch.minDist.toFixed(1)}–${batch.maxDist.toFixed(1)} m)`;
+      }
+      const halfW = ctx.measureText(label).width / 2;
+      const minMid = Math.max(8 + halfW, L.cx + halfW);
+      const maxMid = L.W - 8 - halfW;
+      const midX = minMid <= maxMid ? clamp((L.cx + x2) / 2, minMid, maxMid) : L.W / 2;
+      ctx.fillStyle = batch ? p.textPrimary : (this.lastShot ? p.successText : p.textPrimary);
       ctx.fillText(label, midX, ay + 15);
     }
   }
@@ -1549,7 +2052,7 @@ export class CatapultStudio {
 
     // Predicted ghost trajectory arc for nominal settings.
     if (nominal.valid) {
-      const proj = this.#projectTrajectory(L, nominal, 1, nominal.distance, 48);
+      const proj = this.#projectTrajectory(L, nominal, nominal.distance, 48);
       ctx.strokeStyle = p.success;
       ctx.lineWidth = this.highlighted === 'Y' ? 2.6 : 1.9;
       ctx.globalAlpha = dimmed ? 0.18 : (this.burstShots.length ? 0.35 : 0.72);
@@ -1618,7 +2121,7 @@ export class CatapultStudio {
     // Persistent 5-shot stochastic burst arcs & pins.
     if (this.burstShots.length) {
       for (const b of this.burstShots) {
-        const proj = this.#projectTrajectory(L, b.launch, b.rangeScale, b.distance, 38);
+        const proj = this.#projectTrajectory(L, b.launch, b.distance, 38);
         ctx.strokeStyle = b.color;
         ctx.lineWidth = 1.6;
         ctx.globalAlpha = 0.55;
@@ -1656,7 +2159,7 @@ export class CatapultStudio {
     ctx.save();
     for (const c of this.comparisonShots) {
       if (c.dud || !c.launch?.valid) continue;
-      const proj = this.#projectTrajectory(L, c.launch, c.rangeScale, c.distance, 44, c.armHole);
+      const proj = this.#projectTrajectory(L, c.launch, c.distance, 44, c.armHole);
       ctx.strokeStyle = c.color;
       ctx.lineWidth = 2.4;
       ctx.globalAlpha = 0.88;
@@ -1764,9 +2267,10 @@ export class CatapultStudio {
     }
   }
 
-  #drawFrameAndProtractor(ctx, L, p, levels, focus) {
+  #drawFrameAndProtractor(ctx, L, p, levels, focus, { stopAngleOverride = null } = {}) {
     const { cx, cy, rCheek, rStop, rPullArc, rPin } = L;
     const s = this.settings;
+    const baseStop = stopAngleOverride ?? s.stopAngle;
     const arcCheek = r => {
       const [sx, sy] = L.pt(r, 62);
       ctx.beginPath();
@@ -1895,8 +2399,8 @@ export class CatapultStudio {
 
     // Factor E pin elevation offset sector above B.
     if (levels.E) {
-      const eLow = s.stopAngle + 1.5 * levels.E.low;
-      const eHigh = s.stopAngle + 1.5 * levels.E.high;
+      const eLow = baseStop + 1.5 * levels.E.low;
+      const eHigh = baseStop + 1.5 * levels.E.high;
       ctx.save();
       ctx.globalAlpha = focus === 'all' || focus === 'E' ? 1 : 0.2;
       ctx.beginPath();
@@ -1911,7 +2415,7 @@ export class CatapultStudio {
       ctx.arc(cx, cy, rPin, -eLow * DEG, -eHigh * DEG, true);
       ctx.stroke();
       for (let n = 1; n <= 5; n++) {
-        const [nx, ny] = L.pt(rPin, s.stopAngle + 1.5 * n);
+        const [nx, ny] = L.pt(rPin, baseStop + 1.5 * n);
         ctx.fillStyle = p.danger;
         ctx.beginPath();
         ctx.arc(nx, ny, 2.2, 0, Math.PI * 2);
@@ -2031,7 +2535,7 @@ export class CatapultStudio {
     }
   }
 
-  #drawArmAndCup(ctx, L, p, levels, focus) {
+  #drawArmAndCup(ctx, L, p, levels, focus, { armHoleOverride = null } = {}) {
     const { cx, cy, armPx, ballR } = L;
     const s = this.settings;
     const angle = this.armAngleDeg;
@@ -2114,7 +2618,8 @@ export class CatapultStudio {
     }
 
     // 3D sculpted curved launch cup at active armHole (D).
-    const cupX = -L.holeR(s.armHole);
+    const cupHole = armHoleOverride ?? s.armHole;
+    const cupX = -L.holeR(cupHole);
     ctx.beginPath();
     ctx.moveTo(cupX - 10, -14);
     ctx.quadraticCurveTo(cupX - 9, -5.5, cupX, -5.5);
@@ -2136,10 +2641,11 @@ export class CatapultStudio {
     ctx.restore();
   }
 
-  #drawBungeeCord(ctx, L, p, levels, focus) {
+  #drawBungeeCord(ctx, L, p, levels, focus, { bungeeOverride = null } = {}) {
     const s = this.settings;
+    const bungeePos = bungeeOverride ?? s.bungeePosition;
     const anchorX = L.towerCenterX;
-    const anchorY = L.anchorYAt(s.bungeePosition);
+    const anchorY = L.anchorYAt(bungeePos);
     const [attachX, attachY] = L.pt(L.armPx * BAND_ATTACH_RATIO, this.armAngleDeg);
 
     const dx = attachX - anchorX;
@@ -2187,10 +2693,11 @@ export class CatapultStudio {
     ctx.restore();
   }
 
-  #drawPinsAndPivot(ctx, L, p, levels, effStop, focus) {
+  #drawPinsAndPivot(ctx, L, p, levels, effStop, focus, { stopAngleOverride = null } = {}) {
     const s = this.settings;
+    const stopAng = stopAngleOverride ?? s.stopAngle;
     // Dashed stop line (B).
-    const [bX, bY] = L.pt(L.rStop, s.stopAngle);
+    const [bX, bY] = L.pt(L.rStop, stopAng);
     ctx.save();
     ctx.strokeStyle = p.warning;
     ctx.lineWidth = 1.6;
@@ -2319,7 +2826,7 @@ export class CatapultStudio {
     // Active flying or bouncing ball.
     if (this.activeFlight) {
       const af = this.activeFlight;
-      const proj = this.#projectTrajectory(L, af.launch, af.rangeScale, af.distance, 48, af.armHole);
+      const proj = this.#projectTrajectory(L, af.launch, af.distance, 48, af.armHole);
       const endIdx = Math.max(1, Math.floor(af.progress * (proj.pts.length - 1)));
       ctx.strokeStyle = af.color;
       ctx.lineWidth = 2.5;
@@ -2397,7 +2904,7 @@ export class CatapultStudio {
     if (this.lastShot && !this.lastShot.dud && !this.burstShots.length && !this.comparisonShots.length) {
       const landX = L.xFromMeters(this.lastShot.distance);
       if (!this.activeFlight) {
-        const proj = this.#projectTrajectory(L, this.lastShot.launch, this.lastShot.rangeScale, this.lastShot.distance, 44, this.lastShot.armHole);
+        const proj = this.#projectTrajectory(L, this.lastShot.launch, this.lastShot.distance, 44, this.lastShot.armHole);
         ctx.strokeStyle = p.success;
         ctx.lineWidth = 2;
         ctx.globalAlpha = 0.85;
